@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clearly</title>
+<meta name="description" content="A virtual microphone for macOS that passes only your voice. Free for non-commercial use, built from scratch in C.">
+<meta property="og:title" content="Clearly">
+<meta property="og:description" content="A virtual microphone for macOS that passes only your voice.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one narrow reading column; the hero is a live two-trace scope of mic in vs meeting out. */
+:root {
+  --bg: #f5f7f6;
+  --surface: #ffffff;
+  --ink: #142019;
+  --muted: #56645d;
+  --line: #dde4e0;
+  --accent: #0f766e;
+  --accent-soft: #d5f3ec;
+  --noise: #9aa6a0;
+  --code-bg: #0f1a17;
+  --code-ink: #d6efe8;
+  --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --body: "Instrument Sans", -apple-system, "Helvetica Neue", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1311; --surface: #141c19; --ink: #e5ece9; --muted: #95a39c; --line: #24302b;
+    --accent: #2dd4bf; --accent-soft: #123b35; --noise: #56635d; --code-bg: #08100d; --code-ink: #c9ece2;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1311; --surface: #141c19; --ink: #e5ece9; --muted: #95a39c; --line: #24302b;
+  --accent: #2dd4bf; --accent-soft: #123b35; --noise: #56635d; --code-bg: #08100d; --code-ink: #c9ece2;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 400 17px/1.6 var(--body);
+}
+.wrap {
+  max-width: 1040px; margin: 0 auto;
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.02em; }
+h1 { font-size: clamp(2.6rem, 6.4vw, 4.6rem); line-height: 1.02; font-weight: 700; }
+h2 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); line-height: 1.1; font-weight: 700; }
+h3 { font-size: 1.15rem; font-weight: 500; letter-spacing: -0.01em; }
+p { margin: 0; }
+.label { font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+
+header.top { padding-block: 22px; }
+header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 10px; font: 700 20px/1 var(--display); color: var(--ink); text-decoration: none; }
+.brand svg { width: 26px; height: 26px; }
+nav { display: flex; gap: 22px; font-size: 15px; }
+nav a { color: var(--muted); text-decoration: none; }
+nav a:hover { color: var(--ink); }
+
+.hero { padding-block: 40px 72px; }
+.hero-grid { display: grid; grid-template-columns: 1fr; gap: 40px; }
+.hero h1 span { color: var(--accent); }
+.lede { max-width: 34em; font-size: 1.2rem; color: var(--muted); margin-top: 22px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; align-items: center; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 10px;
+  font: 600 15px/1 var(--body); text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--surface);
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.meta { font: 400 13px/1.4 var(--mono); color: var(--muted); }
+
+.scope {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 14px;
+  min-width: 0;
+}
+.trace { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.trace + .trace { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.trace-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.trace-head b { font: 500 13px/1.2 var(--mono); }
+.trace-head .tag { font: 400 12px/1.2 var(--mono); color: var(--muted); }
+canvas { display: block; width: 100%; height: 96px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 14px; font: 400 12px/1.3 var(--mono); color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+section { padding-block: 72px; border-top: 1px solid var(--line); }
+.section-head { display: grid; gap: 12px; max-width: 40em; margin-bottom: 36px; }
+.section-head p { color: var(--muted); }
+
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 32px 40px; }
+.feature { display: grid; gap: 8px; align-content: start; }
+.feature p { color: var(--muted); font-size: 16px; }
+
+.chain { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: step; }
+.chain li {
+  display: grid; grid-template-columns: 3.2rem minmax(0, 1fr) auto; gap: 16px; align-items: baseline;
+  padding-block: 16px; border-bottom: 1px solid var(--line); counter-increment: step;
+}
+.chain li::before { content: counter(step, decimal-leading-zero); font: 500 13px/1 var(--mono); color: var(--accent); }
+.chain strong { font-weight: 600; }
+.chain span.d { color: var(--muted); display: block; font-size: 15px; }
+.chain code { font: 400 12.5px/1.3 var(--mono); color: var(--muted); white-space: nowrap; }
+
+.install-grid { display: grid; grid-template-columns: 1fr; gap: 28px; }
+.step { display: grid; gap: 10px; min-width: 0; }
+.step p { color: var(--muted); font-size: 16px; }
+pre {
+  margin: 0; background: var(--code-bg); color: var(--code-ink); border-radius: 12px; padding: 16px 18px;
+  font: 400 14px/1.65 var(--mono); overflow-x: auto; position: relative;
+}
+pre .c { color: #7f978e; }
+.copy {
+  position: absolute; top: 10px; right: 10px; font: 500 12px/1 var(--mono); padding: 6px 9px; border-radius: 6px;
+  background: transparent; color: var(--code-ink); border: 1px solid #2f4a42; cursor: pointer;
+}
+.note { font-size: 15px; color: var(--muted); border-left: 2px solid var(--accent); padding-left: 14px; max-width: 42em; }
+
+.license { display: grid; grid-template-columns: 1fr; gap: 24px; }
+.terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.term { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 6px; align-content: start; }
+.term .label { color: var(--accent); }
+.term p { font-size: 15px; color: var(--muted); }
+
+footer { padding-block: 40px 56px; border-top: 1px solid var(--line); }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; font-size: 14px; color: var(--muted); }
+
+@media (min-width: 900px) {
+  .hero-grid { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; gap: 56px; }
+  .install-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .license { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); align-items: start; }
+}
+@media (max-width: 560px) {
+  nav { display: none; }
+  .chain li { grid-template-columns: 2.4rem minmax(0, 1fr); }
+  .chain code { grid-column: 2; white-space: normal; }
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#">
+      <svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="var(--accent)"/><path d="M6 13h2l2-5 3 10 3-8 2 3h2" fill="none" stroke="var(--bg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Clearly
+    </a>
+    <nav aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#install">Install</a>
+      <a href="#license">License</a>
+      <a href="https://github.com/mgilangjanuar/clearly">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="label">Virtual microphone for macOS</p>
+        <h1 style="margin-top:16px">Only <span>your voice</span> reaches the meeting.</h1>
+        <p class="lede">Clearly sits between your real mic and Zoom, Meet, Teams or Slack. It removes fans, keyboards, dogs, the TV and every person in the room who isn't you.</p>
+        <div class="actions">
+          <a class="btn primary" href="#install">Install with Homebrew</a>
+          <a class="btn" href="https://github.com/mgilangjanuar/clearly">View the source</a>
+        </div>
+        <p class="meta" style="margin-top:18px">macOS 13+ · Apple silicon and Intel · runs on your Mac, no cloud</p>
+      </div>
+
+      <figure class="scope" aria-label="Animated example: the raw mic signal contains noise, typing and another voice; the Clearly Microphone output contains only your speech.">
+        <div class="trace">
+          <div class="trace-head"><b>RØDE NT-USB Mini</b><span class="tag">what your mic hears</span></div>
+          <canvas id="in" height="96"></canvas>
+        </div>
+        <div class="trace">
+          <div class="trace-head"><b>Clearly Microphone</b><span class="tag">what the meeting hears</span></div>
+          <canvas id="out" height="96"></canvas>
+        </div>
+        <figcaption class="legend">
+          <span><i style="background:var(--accent)"></i>your voice</span>
+          <span><i style="background:var(--noise)"></i>typing, fan, another voice</span>
+          <span>−45 dB when you're not talking</span>
+        </figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">What it does</p>
+        <h2>A noise filter that knows who is talking.</h2>
+        <p>Most noise filters stop at steady background sound. Clearly also checks the voice against a profile it learned from you, so a colleague at the next desk is removed too.</p>
+      </div>
+      <div class="features">
+        <div class="feature"><h3>Learns your voice in a minute</h3><p>Read a short passage for about 60 seconds. Add a few more recordings in different moods to make the profile stronger.</p></div>
+        <div class="feature"><h3>Share the mic on purpose</h3><p>Enroll a co-host and allow you both. Enroll the TV or a housemate and Clearly rejects them actively.</p></div>
+        <div class="feature"><h3>Works in every call app</h3><p>Pick <em>Clearly Microphone</em> like any other input. Your physical mic stays your choice, USB or built-in.</p></div>
+        <div class="feature"><h3>Nothing leaves your Mac</h3><p>All processing runs locally in about 90 ms. No account, no upload, no ML runtime, no third-party code.</p></div>
+        <div class="feature"><h3>Menu bar app and CLI</h3><p>Turn it on with ⌘T, watch a live graph of what passes, tune it with sliders, or script it from the terminal.</p></div>
+        <div class="feature"><h3>Test before the call</h3><p><code>clearly web</code> opens a local page with a match meter and raw vs processed playback.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">How it works</p>
+        <h2>One block of audio, every 10 ms.</h2>
+        <p>Every stage is hand-written in C against CoreAudio: the HAL driver, FFT, resampler, denoiser, pitch tracker, MFCC and the GMM speaker models. <a href="https://github.com/mgilangjanuar/clearly/blob/main/docs/HOW_IT_WORKS.md">Read the full walkthrough</a>.</p>
+      </div>
+      <ol class="chain">
+        <li><div><strong>Resample</strong><span class="d">Pick the channel, convert to 48 kHz, absorb clock drift.</span></div><code>any rate → 48 kHz</code></li>
+        <li><div><strong>Remove steady noise</strong><span class="d">High-pass, FFT, then a Wiener gain against a noise estimate. Fans, hum and room tone go.</span></div><code>80 Hz HPF · N=1024</code></li>
+        <li><div><strong>Find speech</strong><span class="d">Pitch strength and SNR over three frames; a word's opening consonant opens early.</span></div><code>pitch ≥ 0.6 · SNR ≥ 5 dB</code></li>
+        <li><div><strong>Check distance</strong><span class="d">Voices far below your speaking level count as background.</span></div><code>--near 12 dB</code></li>
+        <li><div><strong>Check the voice</strong><span class="d">24 MFCC, deltas and pitch scored against every enrolled profile.</span></div><code>GMM score</code></li>
+        <li><div><strong>Pass or hold back</strong><span class="d">Opens a little early, holds after you stop, clamps loud non-speech.</span></div><code>32 ms · 300 ms · −45 dB</code></li>
+        <li><div><strong>Loop into the mic</strong><span class="d">A limiter, then the driver presents the result as Clearly Microphone.</span></div><code>~90 ms total</code></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="label">Install</p>
+        <h2>One brew command, then the driver.</h2>
+      </div>
+      <div class="install-grid">
+        <div class="step">
+          <h3>Homebrew</h3>
+          <p>Builds the CLI, the driver and the menu bar app from source.</p>
+<pre><button class="copy" type="button">Copy</button><code>brew install mgilangjanuar/clearly/clearly
+<span class="c"># install the audio driver (restarts Core Audio)</span>
+sudo cp -R "$(brew --prefix clearly)/ClearlyMic.driver" \
+  /Library/Audio/Plug-Ins/HAL/
+sudo killall coreaudiod
+open "$(brew --prefix clearly)/Clearly.app"</code></pre>
+        </div>
+        <div class="step">
+          <h3>From source</h3>
+          <p>Needs the Xcode Command Line Tools.</p>
+<pre><button class="copy" type="button">Copy</button><code>git clone https://github.com/mgilangjanuar/clearly
+cd clearly
+make && sudo make install
+make install-app
+clearly enroll --name me</code></pre>
+        </div>
+      </div>
+      <p class="note" style="margin-top:28px">Restarting Core Audio drops sound in every app for a second, so don't install during a call. Then choose <strong>Clearly Microphone</strong> as the mic in your meeting app.</p>
+    </div>
+  </section>
+
+  <section id="license">
+    <div class="wrap license">
+      <div class="section-head" style="margin-bottom:0">
+        <p class="label">License</p>
+        <h2>Free to use, study and change. Not for sale.</h2>
+        <p>Clearly is licensed under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>. For a commercial license, open an issue on GitHub.</p>
+      </div>
+      <div class="terms">
+        <div class="term"><span class="label">Allowed</span><h3>Personal and non-commercial use</h3><p>Use it in your own calls, at school, for research or in a non-profit.</p></div>
+        <div class="term"><span class="label">Required</span><h3>Share alike</h3><p>Forks and modified versions keep the same license and credit the project.</p></div>
+        <div class="term"><span class="label">Not allowed</span><h3>Commercial use</h3><p>No selling it, bundling it in a paid product or using it for commercial advantage without a license.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Clearly © 2026 M Gilang Januar · CC BY-NC-SA 4.0</span>
+    <span><a href="https://github.com/mgilangjanuar/clearly/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/mgilangjanuar/clearly/issues">Report a bug</a></span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const cin = document.getElementById('in'), cout = document.getElementById('out');
+  const BAR = 4, GAP = 2, STEP = BAR + GAP;
+
+  function rand(seed) { const x = Math.sin(seed * 127.1) * 43758.5453; return x - Math.floor(x); }
+  // A 12 s loop: your speech, typing bursts, a second voice, constant fan.
+  function sample(t) {
+    const s = (((t * 4) % 1200) + 1200) % 1200;
+    const fan = 0.06 + rand(t) * 0.04;
+    const you = (s > 40 && s < 300) || (s > 520 && s < 700) || (s > 930 && s < 1130);
+    const other = (s > 330 && s < 470) || (s > 760 && s < 880);
+    const typing = (s > 300 && s < 520 && rand(t * 3.1) > 0.82) || (s > 700 && s < 930 && rand(t * 1.7) > 0.88);
+    const syll = 0.55 + 0.45 * Math.abs(Math.sin(t * 0.21)) * (0.6 + rand(t * 2.3) * 0.4);
+    let a = fan, kind = 'noise';
+    if (you) { a = Math.max(a, syll * 0.95); kind = 'you'; }
+    else if (other) a = Math.max(a, syll * 0.6);
+    if (typing && !you) a = Math.max(a, 0.5 + rand(t * 5) * 0.4);
+    return { a, kind, you };
+  }
+
+  function draw(canvas, t0, isOut) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const accent = css('--accent'), noise = css('--noise'), soft = css('--accent-soft'), line = css('--line');
+    ctx.fillStyle = line; ctx.fillRect(0, h / 2, w, 1);
+    const n = Math.ceil(w / STEP);
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i, s = sample(t);
+      let a = s.a, col = s.you ? accent : noise;
+      if (isOut) {
+        if (s.you) { ctx.fillStyle = soft; ctx.fillRect(i * STEP, 0, STEP, h); }
+        else { a = 0.012; col = accent; }
+      }
+      const bh = Math.max(1.5, a * (h - 8));
+      ctx.fillStyle = col;
+      ctx.fillRect(i * STEP, (h - bh) / 2, BAR, bh);
+    }
+  }
+
+  let t = 60, last = 0;
+  function frame(ts) {
+    if (ts - last > 45) { t += 1; last = ts; draw(cin, t, false); draw(cout, t, true); }
+    if (!reduce) requestAnimationFrame(frame);
+  }
+  draw(cin, t, false); draw(cout, t, true);
+  if (!reduce) requestAnimationFrame(frame);
+  addEventListener('resize', () => { draw(cin, t, false); draw(cout, t, true); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { draw(cin, t, false); draw(cout, t, true); });
+
+  document.querySelectorAll('.copy').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const code = btn.nextElementSibling.innerText;
+      const done = () => { btn.textContent = 'Copied'; setTimeout(() => btn.textContent = 'Copy', 1600); };
+      if (navigator.clipboard) navigator.clipboard.writeText(code).then(done, () => {
+        const r = document.createRange(); r.selectNodeContents(btn.nextElementSibling);
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

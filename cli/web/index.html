@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clearly</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #ffffff; --text: #16191d; --muted: #5d6670; --line: #e3e6ea;
+  --accent: #0f766e; --accent-soft: #ccfbf1; --warn: #b45309; --bad: #b91c1c; --good: #15803d;
+  --track: #eceff2; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1215; --card: #171b20; --text: #e7eaee; --muted: #98a2ad; --line: #272d34;
+    --accent: #2dd4bf; --accent-soft: #134e4a; --warn: #f59e0b; --bad: #f87171; --good: #4ade80;
+    --track: #232931; --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 28px 16px 64px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+h1 { font-size: 22px; margin: 0; letter-spacing: -.01em; }
+h1 small { font-weight: 400; color: var(--muted); font-size: 14px; margin-left: 8px; }
+h2 { font-size: 16px; margin: 0 0 4px; }
+p.sub { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: var(--shadow); }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.dot.on { background: var(--good); } .dot.off { background: var(--warn); }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field.grow { flex: 1 1 260px; }
+.lbl { font-size: 13px; color: var(--muted); font-weight: 500; }
+select, input[type=text] { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px; min-height: 38px; width: 100%; }
+select:focus, input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button { font: inherit; font-weight: 600; border-radius: 8px; padding: 8px 16px; min-height: 38px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { button.primary { color: #042f2e; } }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; font-weight: 500; color: var(--muted); }
+.seg button.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+td.num { font-variant-numeric: tabular-nums; }
+.tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; cursor: pointer; border: 1px solid var(--line); background: transparent; min-height: 0; }
+.tag.allowed { color: var(--good); border-color: currentColor; }
+.tag.rejected { color: var(--bad); border-color: currentColor; }
+.empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+.passage { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; font-size: 17px; line-height: 1.65; margin: 16px 0; }
+.meter { height: 10px; background: var(--track); border-radius: 999px; overflow: hidden; }
+.meter > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .12s linear; }
+.meter.level > i { background: linear-gradient(90deg, var(--good) 0 70%, var(--warn) 70% 90%, var(--bad) 90%); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 16px 0; }
+.stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 12px; color: var(--muted); }
+.hint { font-size: 14px; color: var(--muted); min-height: 21px; }
+.hint.warn { color: var(--warn); } .hint.bad { color: var(--bad); } .hint.good { color: var(--good); }
+.lamp { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; }
+.lamp .dot { width: 14px; height: 14px; }
+.lamp.open .dot { background: var(--good); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 25%, transparent); }
+.lamp.closed .dot { background: var(--muted); }
+canvas { width: 100%; height: 120px; display: block; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.players { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; }
+.players audio { width: 100%; }
+.result { border-radius: 10px; padding: 14px 16px; margin-top: 16px; border: 1px solid var(--line); }
+.result.ok { border-color: var(--good); } .result.err { border-color: var(--bad); }
+.hidden { display: none !important; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+  padding: 10px 16px; border-radius: 8px; font-size: 14px; max-width: calc(100% - 32px); }
+.slider { display: flex; align-items: center; gap: 10px; }
+.slider input { flex: 1; accent-color: var(--accent); }
+.mono { font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Clearly <small>voice profiles</small></h1>
+    <div class="row" style="gap:8px">
+      <span class="pill" id="driverPill"><span class="dot"></span><span>checking driver…</span></span>
+    </div>
+  </header>
+
+  <section class="card">
+    <h2>Microphone</h2>
+    <p class="sub">The physical mic that feeds Clearly Microphone. Enrollment and live use should use the same one.</p>
+    <div class="row">
+      <div class="field grow">
+        <label class="lbl" for="inputSel">Input device</label>
+        <select id="inputSel"></select>
+      </div>
+      <div class="field" style="width:170px">
+        <label class="lbl" for="chanSel">Channel</label>
+        <select id="chanSel"></select>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Voices</h2>
+    <p class="sub">Allowed voices pass through. Every other enrolled voice is actively rejected, so enroll people who are often near you.</p>
+    <div id="voices"></div>
+  </section>
+
+  <section class="card" id="enrollCard">
+    <h2>Enroll a voice</h2>
+    <p class="sub">Read the passage at your normal meeting volume, in the room you usually call from. Record the same name several times: each recording gets a different text, and the profile learns from all of them.</p>
+    <div id="enrollSetup">
+      <div class="row">
+        <div class="field" style="width:200px">
+          <label class="lbl" for="nameIn">Name</label>
+          <input type="text" id="nameIn" value="me" maxlength="31" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <span class="lbl">Record with</span>
+          <div class="seg" id="enrollSource">
+            <button type="button" data-v="device" class="on">Clearly (selected mic)</button>
+            <button type="button" data-v="browser">Browser mic</button>
+          </div>
+        </div>
+        <div class="field hidden" id="enrollModeField">
+          <span class="lbl">Existing voice</span>
+          <div class="seg" id="enrollMode">
+            <button type="button" data-v="add" class="on">Add recording</button>
+            <button type="button" data-v="replace">Start over</button>
+          </div>
+        </div>
+        <div class="field" style="width:130px">
+          <label class="lbl" for="durSel">Length</label>
+          <select id="durSel"><option value="30">30 s</option><option value="40">40 s</option><option value="60" selected>60 s</option><option value="90">90 s</option></select>
+        </div>
+      </div>
+      <div class="row browserOnly hidden" style="margin-top:12px">
+        <div class="field grow">
+          <label class="lbl" for="browserMicE">Browser microphone</label>
+          <select id="browserMicE" class="browserMic"><option value="">Default (grant access to list mics)</option></select>
+        </div>
+      </div>
+      <div class="hint" id="nameHint" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="enrollStart">Start recording</button></div>
+    </div>
+
+    <div id="enrollRun" class="hidden">
+      <label class="lbl" id="passageLbl"></label>
+      <div class="passage" id="passage"></div>
+      <div class="stats">
+        <div class="stat"><b id="eLeft">60 s</b><span>time left</span></div>
+        <div class="stat"><b id="eSpeech">0.0 s</b><span>clear speech captured</span></div>
+        <div class="stat"><b id="eLevel">–</b><span>input level</span></div>
+      </div>
+      <label class="lbl">Input level</label>
+      <div class="meter level" style="margin:6px 0 14px"><i id="eLevelBar"></i></div>
+      <label class="lbl">Speech captured (aim for 25 s)</label>
+      <div class="meter" style="margin:6px 0 10px"><i id="eSpeechBar"></i></div>
+      <div class="hint" id="eHint"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="enrollSave" disabled>Stop and save</button>
+        <button id="enrollCancel">Cancel</button>
+      </div>
+    </div>
+    <div id="enrollResult" class="result hidden"></div>
+  </section>
+
+  <section class="card" id="testCard">
+    <h2>Test live</h2>
+    <p class="sub">Talk, then have someone else talk or play a video. Only allowed voices should pass. Nothing is sent to Clearly Microphone from here.</p>
+    <div id="testSetup">
+      <div class="row">
+        <div class="field">
+          <span class="lbl">Listen with</span>
+          <div class="seg" id="testSource">
+            <button type="button" data-v="device" class="on">Clearly (selected mic)</button>
+            <button type="button" data-v="browser">Browser mic</button>
+          </div>
+        </div>
+        <div class="field grow">
+          <label class="lbl" for="strict">Strictness</label>
+          <div class="slider"><input type="range" id="strict" min="-3" max="3" step="0.25" value="0"><span class="mono" id="strictVal">0.00</span></div>
+        </div>
+      </div>
+      <div class="row browserOnly hidden" style="margin-top:12px">
+        <div class="field grow">
+          <label class="lbl" for="browserMicT">Browser microphone</label>
+          <select id="browserMicT" class="browserMic"><option value="">Default (grant access to list mics)</option></select>
+        </div>
+      </div>
+      <div class="hint" id="testHint" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="testStart">Start test</button></div>
+    </div>
+
+    <div id="testRun" class="hidden">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-top:4px">
+        <span class="lamp closed" id="lamp"><span class="dot"></span><span id="lampText">Held back</span></span>
+        <button id="testStop">Stop</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="tMatch">–</b><span>voice match (above 0 passes)</span></div>
+        <div class="stat"><b id="tVoiced">–</b><span>speech detected</span></div>
+        <div class="stat"><b id="tIn">–</b><span>mic level</span></div>
+        <div class="stat"><b id="tOut">–</b><span>sent to meeting</span></div>
+      </div>
+      <canvas id="chart" width="1600" height="240"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--accent)"></i>voice match</span>
+        <span><i style="background:var(--good);opacity:.35"></i>passing</span>
+        <span><i style="background:var(--muted)"></i>mic level</span>
+      </div>
+    </div>
+    <div id="players" class="hidden">
+      <div class="players">
+        <div><label class="lbl">Your mic (raw, last 30 s)</label><audio controls id="clipIn"></audio></div>
+        <div><label class="lbl">What the meeting would hear</label><audio controls id="clipOut"></audio></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="sub" id="cfgDir"></p>
+</main>
+<div class="toast hidden" id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const MIN_SPEECH = 8, GOOD_SPEECH = 25;
+let state = null, session = null, pollTimer = null, capture = null;
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 3500);
+}
+
+async function api(path, opts = {}) {
+  const init = { method: opts.body !== undefined || opts.post ? "POST" : "GET", headers: {} };
+  if (init.method === "POST") init.headers["X-Clearly"] = "1";
+  if (opts.body !== undefined) { init.body = opts.body; init.headers["Content-Type"] = "application/octet-stream"; }
+  const r = await fetch(path, init);
+  const j = await r.json().catch(() => ({ ok: false, error: "bad response" }));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const qs = (o) => Object.entries(o).map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v)).join("&");
+
+function segValue(id) { return $(id).querySelector("button.on").dataset.v; }
+function bindSeg(id, onChange) {
+  $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    onChange && onChange(b.dataset.v);
+  });
+}
+
+async function refresh() {
+  try { state = await api("/api/state"); } catch (e) { toast("Clearly is not responding: " + e.message); return; }
+  const pill = $("driverPill");
+  pill.querySelector(".dot").className = "dot " + (state.driver ? "on" : "off");
+  pill.lastElementChild.textContent = state.driver ? "Driver loaded" : "Driver not installed (sudo make install)";
+  $("cfgDir").textContent = "Profiles are stored in " + state.config_dir + "/voices";
+  renderDevices(); renderVoices();
+  if (!pollTimer && $("nameIn").oninput) $("nameIn").oninput();
+}
+
+function renderDevices() {
+  const sel = $("inputSel"), keep = document.activeElement === sel;
+  if (keep) return;
+  sel.replaceChildren();
+  const def = state.devices.find((d) => d.default);
+  sel.append(new Option("System default" + (def ? " (" + def.name + ")" : ""), ""));
+  for (const d of state.devices) sel.append(new Option(d.name + (d.channels > 1 ? " · " + d.channels + " ch" : ""), d.uid));
+  if (state.input.uid && !state.devices.some((d) => d.uid === state.input.uid))
+    sel.append(new Option(state.input.name + " (not connected)", state.input.uid));
+  sel.value = state.input.uid;
+  const dev = state.devices.find((d) => d.uid === state.input.uid) || def;
+  const ch = $("chanSel"); ch.replaceChildren();
+  const n = dev ? dev.channels : 1;
+  ch.append(new Option("Mix all channels", "0"));
+  for (let i = 1; i <= n; i++) ch.append(new Option("Channel " + i, String(i)));
+  ch.value = String(Math.min(state.input.channel, n));
+  if (ch.selectedIndex < 0) ch.value = "1";
+}
+
+function renderVoices() {
+  const box = $("voices"); box.replaceChildren();
+  if (!state.voices.length) {
+    const p = document.createElement("div"); p.className = "empty";
+    p.textContent = "No voices yet. Enroll yourself below with the name \"me\".";
+    box.append(p); return;
+  }
+  const t = document.createElement("table");
+  t.innerHTML = "<thead><tr><th>Voice</th><th>Role</th><th>Speech</th><th>Recorded with</th><th></th></tr></thead>";
+  const tb = document.createElement("tbody");
+  for (const v of state.voices) {
+    const tr = document.createElement("tr");
+    const name = document.createElement("td"); name.textContent = v.name; name.style.fontWeight = "600";
+    const role = document.createElement("td"); const tag = document.createElement("button");
+    tag.className = "tag " + (v.allowed ? "allowed" : "rejected");
+    tag.textContent = v.allowed ? "Allowed" : "Rejected";
+    tag.title = "Click to " + (v.allowed ? "reject" : "allow");
+    tag.onclick = () => toggleAllow(v.name);
+    role.append(tag);
+    const sp = document.createElement("td"); sp.className = "num";
+    sp.textContent = v.speech.toFixed(1) + " s" + (v.recordings ? " · " + v.recordings + " recording" + (v.recordings === 1 ? "" : "s") : "");
+    const dv = document.createElement("td"); dv.textContent = v.device; dv.style.color = "var(--muted)";
+    const act = document.createElement("td"); act.style.textAlign = "right";
+    const del = document.createElement("button"); del.className = "danger"; del.textContent = "Delete";
+    del.onclick = () => forget(v.name);
+    act.append(del);
+    tr.append(name, role, sp, dv, act); tb.append(tr);
+  }
+  t.append(tb); box.append(t);
+}
+
+async function toggleAllow(name) {
+  const allowed = new Set(state.voices.filter((v) => v.allowed).map((v) => v.name));
+  allowed.has(name) ? allowed.delete(name) : allowed.add(name);
+  if (!allowed.size) { toast("At least one voice must stay allowed"); return; }
+  try { await api("/api/allow?" + qs({ names: [...allowed].join(",") }), { post: true }); } catch (e) { toast(e.message); }
+  refresh();
+}
+
+async function forget(name) {
+  if (!confirm("Delete the voice profile \"" + name + "\"? This cannot be undone.")) return;
+  try {
+    await api("/api/forget?" + qs({ name }), { post: true });
+    const rest = state.voices.filter((v) => v.allowed && v.name !== name).map((v) => v.name);
+    if (state.allow) await api("/api/allow?" + qs({ names: rest.join(",") }), { post: true }).catch(() => {});
+  } catch (e) { toast(e.message); }
+  refresh();
+}
+
+async function saveInput() {
+  try { await api("/api/input?" + qs({ uid: $("inputSel").value, channel: $("chanSel").value }), { post: true }); }
+  catch (e) { toast(e.message); }
+  refresh();
+}
+
+/* Browser capture: raw float PCM from an AudioWorklet, posted to the server every 200 ms. */
+const WORKLET = "class Tap extends AudioWorkletProcessor{process(i){const c=i[0];if(c&&c[0])this.port.postMessage(c[0].slice(0));return true}}registerProcessor('tap',Tap)";
+
+async function listBrowserMics() {
+  if (!navigator.mediaDevices) return;
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.label && !/clearly/i.test(d.label));
+  for (const sel of document.querySelectorAll(".browserMic")) {
+    const cur = sel.value; sel.replaceChildren(new Option("Browser default", ""));
+    for (const d of devs) sel.append(new Option(d.label, d.deviceId));
+    const want = state && state.input.name ? devs.find((d) => d.label.includes(state.input.name)) : null;
+    sel.value = cur || (want ? want.deviceId : "");
+  }
+}
+
+async function startBrowserCapture(deviceId) {
+  if (!navigator.mediaDevices || !window.AudioWorkletNode) throw new Error("this browser cannot capture raw audio");
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    deviceId: deviceId ? { exact: deviceId } : undefined, channelCount: 1,
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  let ctx;
+  try { ctx = new AudioContext({ sampleRate: 48000 }); } catch { ctx = new AudioContext(); }
+  const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+  await ctx.audioWorklet.addModule(url);
+  const src = ctx.createMediaStreamSource(stream);
+  const node = new AudioWorkletNode(ctx, "tap");
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  src.connect(node); node.connect(mute); mute.connect(ctx.destination);
+  const track = stream.getAudioTracks()[0];
+  const cap = { stream, ctx, node, pending: [], queue: Promise.resolve(), rate: ctx.sampleRate, label: track ? track.label : "", failed: null };
+  node.port.onmessage = (e) => cap.pending.push(e.data);
+  cap.timer = setInterval(() => flushCapture(cap), 200);
+  listBrowserMics();
+  return cap;
+}
+
+function flushCapture(cap) {
+  if (!cap.pending.length) return cap.queue;
+  const n = cap.pending.reduce((a, b) => a + b.length, 0);
+  const buf = new Float32Array(n); let o = 0;
+  for (const c of cap.pending) { buf.set(c, o); o += c.length; }
+  cap.pending = [];
+  cap.queue = cap.queue.then(() => api("/api/session/chunk", { body: buf.buffer })).catch((e) => { cap.failed = e; });
+  return cap.queue;
+}
+
+async function stopBrowserCapture(cap, flush) {
+  if (!cap) return;
+  clearInterval(cap.timer);
+  cap.node.port.onmessage = null;
+  if (flush) await flushCapture(cap);
+  cap.stream.getTracks().forEach((t) => t.stop());
+  await cap.ctx.close().catch(() => {});
+}
+
+async function startSession(params, source, micSel) {
+  if (source === "browser") {
+    capture = await startBrowserCapture($(micSel).value);
+    params.rate = capture.rate; params.label = capture.label;
+  }
+  try { await api("/api/session/start?" + qs({ ...params, source }), { post: true }); }
+  catch (e) { await stopBrowserCapture(capture, false); capture = null; throw e; }
+  clearInterval(pollTimer);
+  pollTimer = setInterval(poll, 150);
+}
+
+async function endSession(path) {
+  clearInterval(pollTimer); pollTimer = null;
+  await stopBrowserCapture(capture, path.endsWith("stop")); capture = null;
+  return api(path, { post: true });
+}
+
+async function poll() {
+  try { session = await api("/api/session"); } catch { return; }
+  if (!session.active) return;
+  if (capture && capture.failed) { toast("Upload failed: " + capture.failed.message); }
+  if (session.mode === "enroll") updateEnroll(session); else updateTest(session);
+}
+
+/* Enroll */
+function showEnroll(running) {
+  $("enrollSetup").classList.toggle("hidden", running);
+  $("enrollRun").classList.toggle("hidden", !running);
+  document.querySelectorAll("#testStart, #enrollStart").forEach((b) => (b.disabled = running));
+}
+
+function updateEnroll(s) {
+  const left = Math.max(0, s.target - s.elapsed);
+  $("eLeft").textContent = Math.ceil(left) + " s";
+  $("eSpeech").textContent = s.speech.toFixed(1) + " s";
+  $("eLevel").textContent = s.level > -100 ? s.level.toFixed(0) + " dB" : "silent";
+  $("eLevelBar").style.width = Math.max(0, Math.min(100, (s.level + 70) / 70 * 100)) + "%";
+  $("eSpeechBar").style.width = Math.min(100, s.speech / GOOD_SPEECH * 100) + "%";
+  $("enrollSave").disabled = s.speech < MIN_SPEECH;
+  const h = $("eHint");
+  if (s.device_changed) { h.className = "hint bad"; h.textContent = "The microphone changed or disconnected. Cancel and start again."; }
+  else if (s.level < -60) { h.className = "hint bad"; h.textContent = s.source === "device"
+      ? "Can't hear anything. Check the mic, its gain, and that your terminal app has Microphone access (System Settings, Privacy & Security)."
+      : "Can't hear anything. Check the mic and its gain."; }
+  else if (s.level < -45) { h.className = "hint warn"; h.textContent = "Quiet. Move closer to the mic or raise its gain."; }
+  else if (s.level > -3) { h.className = "hint warn"; h.textContent = "Very loud, may clip. Lower the mic gain a little."; }
+  else if (s.speech >= GOOD_SPEECH) { h.className = "hint good"; h.textContent = "Plenty of speech. Save whenever you're ready."; }
+  else { h.className = "hint"; h.textContent = "Keep reading. If you finish the passage, keep talking naturally."; }
+  if (left <= 0 && !updateEnroll.saving) { updateEnroll.saving = true; finishEnroll(true); }
+}
+
+async function finishEnroll(save) {
+  const res = $("enrollResult");
+  $("enrollSave").disabled = true; $("enrollCancel").disabled = true;
+  if (save) { $("eHint").className = "hint"; $("eHint").textContent = "Training the voice model…"; }
+  try {
+    if (save && session && session.speech < MIN_SPEECH) throw new Error("only " + session.speech.toFixed(1) + " s of clear speech; need at least " + MIN_SPEECH + " s. Speak louder or closer to the mic.");
+    const r = await endSession(save ? "/api/session/stop" : "/api/session/cancel");
+    if (save) {
+      const eer = r.eer * 100;
+      const q = eer < 5 ? ["Excellent", "good"] : eer < 10 ? ["Good", "good"] : eer < 15 ? ["Fair", "warn"] : ["Weak", "bad"];
+      res.className = "result ok";
+      res.innerHTML = "";
+      const h = document.createElement("div"); h.style.fontWeight = "600";
+      h.textContent = "Saved \"" + r.name + "\" from " + r.recordings + " recording" + (r.recordings === 1 ? "" : "s") + ". Profile quality: " + q[0];
+      const d = document.createElement("div"); d.className = "hint " + q[1];
+      d.textContent = r.speech.toFixed(1) + " s of speech · separation error " + eer.toFixed(1) + "% · your margin " +
+        (r.user_margin >= 0 ? "+" : "") + r.user_margin.toFixed(2) + " vs impostors " + r.impostor_margin.toFixed(2) +
+        (eer >= 15 ? ". Add more recordings, in a quieter room, closer to the mic." : ". Try it in Test live below.");
+      const more = document.createElement("div"); more.className = "row"; more.style.marginTop = "10px";
+      const again = document.createElement("button"); again.textContent = "Record another text";
+      again.onclick = async () => { await refresh(); $("nameIn").value = r.name; $("enrollMode").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === "add")); $("nameIn").oninput(); $("enrollStart").onclick(); };
+      more.append(again);
+      res.append(h, d, more);
+    } else res.className = "result hidden";
+  } catch (e) {
+    await api("/api/session/cancel", { post: true }).catch(() => {});
+    res.className = "result err"; res.textContent = "Not saved: " + e.message;
+  }
+  updateEnroll.saving = false;
+  $("enrollCancel").disabled = false;
+  showEnroll(false);
+  refresh();
+}
+
+/* Test */
+const hist = [];
+function showTest(running) {
+  $("testSetup").classList.toggle("hidden", running);
+  $("testRun").classList.toggle("hidden", !running);
+  document.querySelectorAll("#testStart, #enrollStart").forEach((b) => (b.disabled = running));
+}
+
+function updateTest(s) {
+  $("tMatch").textContent = s.speaker_check ? (s.match >= 0 ? "+" : "") + s.match.toFixed(2) : "off";
+  $("tVoiced").textContent = s.voiced ? "Yes" : "No";
+  $("tIn").textContent = s.level > -100 ? s.level.toFixed(0) + " dB" : "silent";
+  $("tOut").textContent = s.out > -100 ? s.out.toFixed(0) + " dB" : "silent";
+  $("lamp").className = "lamp " + (s.gate ? "open" : "closed");
+  $("lampText").textContent = s.gate ? "Passing to meeting" : "Held back";
+  hist.push({ m: s.match, g: s.gate, l: s.level });
+  if (hist.length > 400) hist.shift();
+  drawChart(s.speaker_check);
+}
+
+function drawChart(speakerCheck) {
+  const c = $("chart"), g = c.getContext("2d"), W = c.width, H = c.height;
+  const css = getComputedStyle(document.documentElement);
+  const col = (v) => css.getPropertyValue(v).trim();
+  g.clearRect(0, 0, W, H);
+  const n = 400, dx = W / n, off = n - hist.length;
+  g.globalAlpha = 0.25; g.fillStyle = col("--good");
+  hist.forEach((p, i) => { if (p.g) g.fillRect((off + i) * dx, 0, dx + 1, H); });
+  g.globalAlpha = 1;
+  const y0 = H / 2, scale = H / 2 / 8;
+  g.strokeStyle = col("--line"); g.lineWidth = 2;
+  g.beginPath(); g.moveTo(0, y0); g.lineTo(W, y0); g.stroke();
+  const line = (key, color, map) => {
+    g.strokeStyle = color; g.lineWidth = 3; g.beginPath();
+    hist.forEach((p, i) => { const x = (off + i) * dx, y = map(p[key]); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  };
+  line("l", col("--muted"), (v) => H - Math.max(0, Math.min(1, (v + 80) / 80)) * H);
+  if (speakerCheck) line("m", col("--accent"), (v) => Math.max(2, Math.min(H - 2, y0 - v * scale)));
+}
+
+async function finishTest() {
+  $("testStop").disabled = true;
+  try { await endSession("/api/session/stop"); } catch (e) { toast(e.message); }
+  $("testStop").disabled = false;
+  showTest(false);
+  const t = Date.now();
+  $("clipIn").src = "/api/clip?which=in&t=" + t;
+  $("clipOut").src = "/api/clip?which=out&t=" + t;
+  $("players").classList.remove("hidden");
+}
+
+/* Wiring */
+bindSeg("enrollSource", (v) => $("enrollCard").querySelector(".browserOnly").classList.toggle("hidden", v !== "browser"));
+bindSeg("testSource", (v) => $("testCard").querySelector(".browserOnly").classList.toggle("hidden", v !== "browser"));
+$("inputSel").onchange = () => { $("chanSel").value = "1"; saveInput(); };
+$("chanSel").onchange = saveInput;
+$("strict").oninput = () => ($("strictVal").textContent = Number($("strict").value).toFixed(2));
+
+function existingVoice() { const v = $("nameIn").value.trim(); return state && state.voices.find((x) => x.name === v); }
+function addMode() { return !!existingVoice() && segValue("enrollMode") === "add"; }
+function nextRecording() { const x = existingVoice(); return addMode() ? x.recordings : 0; }
+
+$("nameIn").oninput = () => {
+  const v = $("nameIn").value.trim(), h = $("nameHint"), x = existingVoice();
+  $("enrollModeField").classList.toggle("hidden", !x);
+  if (!/^[A-Za-z0-9_-]{1,31}$/.test(v)) { h.className = "hint bad"; h.textContent = "Use letters, digits, - or _ only."; }
+  else if (x && addMode()) {
+    h.className = "hint";
+    h.textContent = x.recordings
+      ? "Recording " + (x.recordings + 1) + " for \"" + v + "\", with a new text. The profile is retrained on all " + (x.recordings + 1) + " recordings."
+      : "\"" + v + "\" was enrolled before recordings were kept, so this starts a new set and replaces the current profile.";
+  }
+  else if (x) { h.className = "hint warn"; h.textContent = "Deletes the " + (x.recordings || "earlier") + " recording" + (x.recordings === 1 ? "" : "s") + " of \"" + v + "\" and starts over."; }
+  else { h.className = "hint"; h.textContent = v === "me" ? "\"me\" is allowed by default." : "New voices are rejected until you allow them."; }
+  $("enrollStart").disabled = !/^[A-Za-z0-9_-]{1,31}$/.test(v);
+};
+bindSeg("enrollMode", () => $("nameIn").oninput());
+
+$("enrollStart").onclick = async () => {
+  $("enrollResult").className = "result hidden";
+  const n = nextRecording();
+  $("passageLbl").textContent = "Text " + (n % state.passages.length + 1) + " of " + state.passages.length + (addMode() ? " · recording " + (n + 1) : "");
+  $("passage").textContent = state.passages[n % state.passages.length].replace(/\s*\n\s*/g, " ").trim();
+  $("eHint").className = "hint"; $("eHint").textContent = "Starting…";
+  $("enrollSave").disabled = true;
+  showEnroll(true);
+  try {
+    await startSession({ mode: "enroll", name: $("nameIn").value.trim(), seconds: $("durSel").value, add: addMode() ? 1 : 0 }, segValue("enrollSource"), "browserMicE");
+  } catch (e) { showEnroll(false); toast("Could not start: " + e.message); }
+};
+$("enrollSave").onclick = () => finishEnroll(true);
+$("enrollCancel").onclick = () => finishEnroll(false);
+
+$("testStart").onclick = async () => {
+  hist.length = 0; $("players").classList.add("hidden");
+  const hasAllowed = state.voices.some((v) => v.allowed);
+  $("testHint").className = "hint"; $("testHint").textContent = "";
+  showTest(true);
+  try {
+    await startSession({ mode: "test", strictness: $("strict").value }, segValue("testSource"), "browserMicT");
+    if (!hasAllowed) toast("No voices enrolled: any speech passes");
+  } catch (e) { showTest(false); toast("Could not start: " + e.message); }
+};
+$("testStop").onclick = finishTest;
+
+window.addEventListener("pagehide", () => { navigator.sendBeacon && fetch("/api/session/cancel", { method: "POST", headers: { "X-Clearly": "1" }, keepalive: true }).catch(() => {}); });
+if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", listBrowserMics);
+
+refresh().then(() => { $("nameIn").oninput(); listBrowserMics(); });
+setInterval(() => { if (!pollTimer) refresh(); }, 5000);
+</script>
+</body>
+</html>
