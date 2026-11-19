@@ -78,7 +78,31 @@ canvas { width: 100%; height: 120px; display: block; border: 1px solid var(--lin
 .hidden { display: none !important; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
   padding: 10px 16px; border-radius: 8px; font-size: 14px; max-width: calc(100% - 32px); }
-.check { display: flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; font-weight: 500; }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.settings { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px; }
+.settings h3 { margin: 0 0 8px; font-size: 15px; }
+.seg.full { display: flex; width: 100%; }
+.seg.full button { flex: 1; }
+.note { font-size: 13px; color: var(--muted); margin: 6px 0 0; line-height: 1.5; }
+.check + .note { margin-left: 24px; }
+details.adv > summary { cursor: pointer; font-weight: 500; list-style: none; display: flex; align-items: center; gap: 6px; }
+details.adv > summary::-webkit-details-marker { display: none; }
+details.adv > summary::before { content: "›"; display: inline-block; width: 12px; color: var(--muted); transition: transform .15s; }
+details.adv[open] > summary::before { transform: rotate(90deg); }
+.sect { margin: 20px 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.tune { display: grid; grid-template-columns: 160px minmax(0, 1fr) 72px; gap: 4px 12px; align-items: center; }
+.tune label { font-size: 14px; }
+.tune input[type=range] { width: 100%; accent-color: var(--accent); }
+.tune output { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
+.tune .note { grid-column: 2 / 4; margin: 0 0 12px; }
+.tune .note:last-child { margin-bottom: 0; }
+.tuneFoot { display: flex; justify-content: flex-end; margin-top: 16px; }
+@media (max-width: 560px) {
+  .tune { grid-template-columns: minmax(0, 1fr) 64px; }
+  .tune label { grid-column: 1 / 3; margin-top: 4px; }
+  .tune .note { grid-column: 1 / 3; }
+}
 .slider { display: flex; align-items: center; gap: 10px; }
 .slider input { flex: 1; accent-color: var(--accent); }
 .mono { font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
@@ -185,14 +209,6 @@ canvas { width: 100%; height: 120px; display: block; border: 1px solid var(--lin
             <button type="button" data-v="browser">Browser mic</button>
           </div>
         </div>
-        <div class="field grow">
-          <label class="lbl" for="strict">Strictness</label>
-          <div class="slider"><input type="range" id="strict" min="-3" max="3" step="0.25" value="0"><span class="mono" id="strictVal">0.00</span></div>
-        </div>
-        <div class="field">
-          <label class="lbl" for="extractOn">Voice extraction</label>
-          <label class="check"><input type="checkbox" id="extractOn"> Remove voices that overlap yours</label>
-        </div>
       </div>
       <div class="row browserOnly hidden" style="margin-top:12px">
         <div class="field grow">
@@ -200,7 +216,23 @@ canvas { width: 100%; height: 120px; display: block; border: 1px solid var(--lin
           <select id="browserMicT" class="browserMic"><option value="">Default (grant access to list mics)</option></select>
         </div>
       </div>
-      <div class="hint" id="testHint" style="margin-top:10px"></div>
+      <div class="settings">
+        <div>
+          <h3>Where are you?</h3>
+          <div class="seg full" id="placeSeg" role="group" aria-label="Place"></div>
+          <p class="note" id="placeHelp"></p>
+        </div>
+        <div>
+          <label class="check"><input type="checkbox" id="extractOn" checked> Remove other voices that talk over you</label>
+          <p class="note">A small neural network keeps only your allowed voices while you speak. It lowers an overlapping voice but does not remove it fully. Turn it off if your quiet speech gets cut.</p>
+        </div>
+        <details class="adv" id="advanced">
+          <summary>Advanced settings</summary>
+          <div id="tuneSections"></div>
+          <div class="tuneFoot"><button type="button" id="tuneReset">Restore defaults</button></div>
+        </details>
+      </div>
+      <div class="hint" id="testHint" style="margin-top:16px"></div>
       <div class="row" style="margin-top:12px"><button class="primary" id="testStart">Start test</button></div>
     </div>
 
@@ -545,7 +577,58 @@ bindSeg("enrollSource", (v) => $("enrollCard").querySelector(".browserOnly").cla
 bindSeg("testSource", (v) => $("testCard").querySelector(".browserOnly").classList.toggle("hidden", v !== "browser"));
 $("inputSel").onchange = () => { $("chanSel").value = "1"; saveInput(); };
 $("chanSel").onchange = saveInput;
-$("strict").oninput = () => ($("strictVal").textContent = Number($("strict").value).toFixed(2));
+const TUNE_SECTIONS = [["Your voice", [0, 1, 2]], ["Noise", [3, 4, 7]], ["Timing", [5, 6]], ["Output", [8]]];
+let tune = null, tuneVals = [];
+function fmtTune(t, v) { return (t.sign && v >= 0 ? "+" : "") + Number(v).toFixed(t.decimals) + (t.unit ? " " + t.unit : ""); }
+function saveTune() {
+  try { localStorage.setItem("clearly.tune", JSON.stringify({ v: tuneVals, x: $("extractOn").checked, open: $("advanced").open })); } catch (e) {}
+}
+function renderTune() {
+  tune.tunings.forEach((t, i) => { $("tv" + i).value = tuneVals[i]; $("to" + i).textContent = fmtTune(t, tuneVals[i]); });
+  const p = tune.presets.findIndex((p) => p.values.every((x, i) => Math.abs(x - tuneVals[i]) < 1e-3));
+  $("placeSeg").querySelectorAll("button").forEach((b, i) => { b.classList.toggle("on", i === p); b.setAttribute("aria-pressed", i === p); });
+  $("placeHelp").textContent = p >= 0 ? tune.presets[p].help : "Custom: you changed the advanced settings. Pick a place to start again from its values.";
+}
+async function loadTune() {
+  tune = await api("/api/tuning");
+  tuneVals = tune.presets[0].values.slice();
+  tune.presets.forEach((p, i) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = p.name;
+    b.onclick = () => { tuneVals = p.values.slice(); renderTune(); saveTune(); };
+    $("placeSeg").appendChild(b);
+  });
+  const box = $("tuneSections");
+  TUNE_SECTIONS.forEach(([title, items]) => {
+    const h = document.createElement("div"); h.className = "sect"; h.textContent = title; box.appendChild(h);
+    const g = document.createElement("div"); g.className = "tune"; box.appendChild(g);
+    items.forEach((i) => {
+      const t = tune.tunings[i];
+      const l = document.createElement("label"); l.htmlFor = "tv" + i; l.textContent = t.label;
+      const r = document.createElement("input"); r.type = "range"; r.id = "tv" + i; r.min = t.min; r.max = t.max; r.step = t.step;
+      r.setAttribute("aria-describedby", "th" + i);
+      const o = document.createElement("output"); o.id = "to" + i; o.htmlFor = "tv" + i;
+      const n = document.createElement("p"); n.className = "note"; n.id = "th" + i; n.textContent = t.help;
+      r.oninput = () => { tuneVals[i] = Number(r.value); renderTune(); saveTune(); };
+      g.append(l, r, o, n);
+    });
+  });
+  $("extractOn").checked = tune.extract;
+  try {
+    const s = JSON.parse(localStorage.getItem("clearly.tune") || "null");
+    if (s && Array.isArray(s.v) && s.v.length === tuneVals.length) tuneVals = s.v.map(Number);
+    if (s && typeof s.x === "boolean") $("extractOn").checked = s.x;
+    if (s && s.open) $("advanced").open = true;
+  } catch (e) {}
+  $("extractOn").onchange = saveTune;
+  $("advanced").ontoggle = saveTune;
+  $("tuneReset").onclick = () => { tuneVals = tune.presets[0].values.slice(); $("extractOn").checked = tune.extract; renderTune(); saveTune(); };
+  renderTune();
+}
+function tuneParams() {
+  const q = { extract: $("extractOn").checked ? 1 : 0 };
+  if (tune) tune.tunings.forEach((t, i) => (q[t.key] = tuneVals[i]));
+  return q;
+}
 
 function existingVoice() { const v = $("nameIn").value.trim(); return state && state.voices.find((x) => x.name === v); }
 function addMode() { return !!existingVoice() && segValue("enrollMode") === "add"; }
@@ -588,7 +671,7 @@ $("testStart").onclick = async () => {
   $("testHint").className = "hint"; $("testHint").textContent = "";
   showTest(true);
   try {
-    await startSession({ mode: "test", strictness: $("strict").value, extract: $("extractOn").checked ? 1 : 0 }, segValue("testSource"), "browserMicT");
+    await startSession({ mode: "test", ...tuneParams() }, segValue("testSource"), "browserMicT");
     if (!hasAllowed) toast("No voices enrolled: any speech passes");
   } catch (e) { showTest(false); toast("Could not start: " + e.message); }
 };
@@ -598,6 +681,7 @@ window.addEventListener("pagehide", () => { navigator.sendBeacon && fetch("/api/
 if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", listBrowserMics);
 
 refresh().then(() => { $("nameIn").oninput(); listBrowserMics(); });
+loadTune().catch((e) => toast("Could not load settings: " + e.message));
 setInterval(() => { if (!pollTimer) refresh(); }, 5000);
 </script>
 </body>

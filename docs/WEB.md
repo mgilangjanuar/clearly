@@ -22,8 +22,10 @@ port. The server is part of the `clearly` binary: a small HTTP/1.1 loop in
   over**. After saving, **Record another text** adds the next one. Save becomes available at 8 s of speech; aim
   for 25 s. Recording stops and saves when the time runs out. The page then
   shows the profile quality.
-- **Test live**: runs the full chain with the enrolled voices and a strictness
-  slider. It shows the match score, speech detection, whether your voice is passing and a
+- **Test live**: runs the full chain with the enrolled voices and the same
+  settings as the menu bar app: a place preset (Quiet room, Office, Noisy,
+  Outdoor), voice extraction and the advanced sliders. They apply when you start
+  a test, and the page remembers them in this browser. It shows the match score, speech detection, whether your voice is passing and a
   timeline. After you stop, you can play back the last 30 s of raw mic and of the
   processed output. Nothing goes to Clearly Microphone from this page.
 
@@ -49,10 +51,11 @@ binds to 127.0.0.1 only.
 | method | path | params | does |
 |---|---|---|---|
 | GET | `/api/state` | | driver, devices, selected input, voices, passage |
+| GET | `/api/tuning` | | tuning sliders, place presets, extraction default |
 | POST | `/api/input` | `uid`, `channel` | choose the physical mic (empty `uid` = system default) |
 | POST | `/api/allow` | `names=a,b` | allowed voices (empty = default rule) |
 | POST | `/api/forget` | `name` | delete a profile |
-| POST | `/api/session/start` | `mode=enroll\|test`, `source=device\|browser`, `name`, `add=1`, `seconds`, `strictness`, `rate`, `label` | start recording |
+| POST | `/api/session/start` | `mode=enroll\|test`, `source=device\|browser`, `name`, `add=1`, `seconds`, `rate`, `label`, test only: `extract=0\|1` and any tuning key (`strictness`, `hold`, `near`, `suppress`, `floor`, `lookahead`, `hangover`, `voicing`, `gain`) | start recording |
 | POST | `/api/session/chunk` | body: float32 LE mono at `rate` | feed audio (browser source) |
 | GET | `/api/session` | | live meters, speech captured, match, gate |
 | POST | `/api/session/stop` | | enroll: train and save, returns quality; test: keep clips |

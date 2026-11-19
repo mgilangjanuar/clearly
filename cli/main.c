@@ -43,6 +43,7 @@ static void usage(void) {
          "  --voice a,b          override allowed voices\n"
          "  --no-speaker         voice gate without speaker check\n"
          "  --no-gate            noise suppression only, never gate\n"
+         "  --no-extract         turn off voice extraction of the allowed voices (on by default)\n"
          "  --suppress DB        max stationary-noise reduction (default 30)\n"
          "  --floor DB           attenuation of sound that is not an allowed voice (default 45)\n"
          "  --lookahead MS       start passing this early before detected speech (default 53)\n"
@@ -50,7 +51,7 @@ static void usage(void) {
          "  --strictness X       raise (>0) or lower (<0) the speaker threshold (default 0)\n"
          "  --hold X             how far below your enrolled match your voice still passes (default 2)\n"
          "  --near DB            voices this far below your level count as background (default 12, 0 = off)\n"
-         "  --voicing X          voicing threshold 0..1 (default 0.6)\n"
+         "  --voicing X          voicing threshold 0..1 (default 0.5)\n"
          "  --gain DB            output makeup gain (default 0)\n"
          "  --no-ceiling         don't clamp non-voice sounds louder than your voice\n"
          "  --quiet              no live meter");

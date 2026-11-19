@@ -8,10 +8,10 @@ APP     := $(BUILD)/Clearly.app
 
 DSP_SRC := dsp/fft.c dsp/resampler.c dsp/features.c dsp/gmm.c dsp/voiceprint.c dsp/processor.c dsp/extract.c
 WEIGHTS := $(BUILD)/extract_weights.h
-CLI_SRC := cli/main.c cli/common.c cli/web.c cli/devices.c cli/engine.c cli/wav.c cli/config.c
+CLI_SRC := cli/main.c cli/common.c cli/web.c cli/devices.c cli/engine.c cli/wav.c cli/config.c cli/tuning.c
 FRAMEWORKS := -framework CoreAudio -framework CoreFoundation
 APP_SRC := app/main.m app/graph.m app/enroll.m app/settings.m app/prefs.m
-APP_LIB_SRC := $(DSP_SRC) cli/common.c cli/devices.c cli/engine.c cli/wav.c cli/config.c
+APP_LIB_SRC := $(DSP_SRC) cli/common.c cli/devices.c cli/engine.c cli/wav.c cli/config.c cli/tuning.c
 APP_FRAMEWORKS := $(FRAMEWORKS) -framework AppKit -framework AVFoundation -framework ServiceManagement -framework UniformTypeIdentifiers
 
 .PHONY: all driver cli app lib test e2e web install uninstall install-app clean

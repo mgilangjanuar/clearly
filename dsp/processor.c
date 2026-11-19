@@ -108,7 +108,7 @@ void proc_params_default(proc_params_t* p) {
     p->speaker_gate = 1;
     p->ceiling = 1;
     p->limiter = 1;
-    p->extract = 0;
+    p->extract = 1;
 }
 
 static float db_to_lin(float db) { return powf(10.0f, db / 20.0f); }

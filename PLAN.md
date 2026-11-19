@@ -114,8 +114,8 @@ the browser's raw mic stream. See `docs/WEB.md`.
   trained offline, with weights compiled into C arrays.
 - Noise that overlaps the author's speech is reduced only when it is stationary
   or louder than the author.
-- A voice that overlaps the author's speech: `--extract` (experimental, off by
-  default) removes about 3 dB of it on unseen speakers. Lookalike voices are not
+- A voice that overlaps the author's speech: voice extraction (on by
+  default, `--no-extract`) removes about 3 dB of it on unseen speakers. Lookalike voices are not
   separated yet. See `docs/EXTRACT.md`.
 - Rate is fixed at 48 kHz on the virtual side. Inputs at other rates are resampled.
 - The driver is ad-hoc signed. Distributing it needs Developer ID signing and

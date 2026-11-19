@@ -23,6 +23,7 @@
 #include "config.h"
 #include "devices.h"
 #include "engine.h"
+#include "tuning.h"
 #include "web_index.h"
 
 #define MAX_BODY (8u << 20)
@@ -312,6 +313,39 @@ static void clips_reset(void) {
     memset(&C, 0, sizeof(C));
 }
 
+static void api_tuning(int fd) {
+    sb_t b = {0};
+    proc_params_t def;
+    proc_params_default(&def);
+    sb_printf(&b, "{\"extract\":%s,\"tunings\":[", def.extract ? "true" : "false");
+    for (int i = 0; i < TUNING_COUNT; i++) {
+        const tuning_def_t* t = &kTunings[i];
+        sb_printf(&b, "%s{\"key\":", i ? "," : "");
+        sb_str(&b, t->key);
+        sb_printf(&b, ",\"label\":");
+        sb_str(&b, t->label);
+        sb_printf(&b, ",\"help\":");
+        sb_str(&b, t->help);
+        sb_printf(&b, ",\"unit\":");
+        sb_str(&b, t->unit);
+        sb_printf(&b, ",\"min\":%g,\"max\":%g,\"step\":%g,\"decimals\":%d,\"sign\":%s}", t->min, t->max, t->step,
+                  t->decimals, t->sign ? "true" : "false");
+    }
+    sb_printf(&b, "],\"presets\":[");
+    for (int i = 0; i < PRESET_COUNT; i++) {
+        const preset_def_t* p = tuning_preset(i);
+        sb_printf(&b, "%s{\"name\":", i ? "," : "");
+        sb_str(&b, p->name);
+        sb_printf(&b, ",\"help\":");
+        sb_str(&b, p->help);
+        sb_printf(&b, ",\"values\":[");
+        for (int k = 0; k < TUNING_COUNT; k++) sb_printf(&b, "%s%g", k ? "," : "", p->values[k]);
+        sb_printf(&b, "]}");
+    }
+    sb_printf(&b, "]}");
+    respond_json(fd, 200, &b);
+}
+
 static void api_state(int fd) {
     config_t cfg;
     config_load(&cfg);
@@ -482,13 +516,17 @@ static void api_start(int fd, const req_t* r) {
     } else if (!strcmp(mode, "test")) {
         S.mode = MODE_TEST;
         S.seconds = 600;
-        S.strictness = query_get(r->query, "strictness", v, sizeof(v)) ? (float)atof(v) : 0.0f;
         load_speakers(&S.spk, NULL, 0);
         S.has_spk = 1;
         proc_params_t pp;
         proc_params_default(&pp);
-        pp.threshold_offset = S.strictness;
-        pp.extract = query_get(r->query, "extract", v, sizeof(v)) && !strcmp(v, "1");
+        float tv[TUNING_COUNT];
+        tuning_defaults(tv);
+        for (int i = 0; i < TUNING_COUNT; i++)
+            if (query_get(r->query, kTunings[i].key, v, sizeof(v))) tv[i] = (float)atof(v);
+        tuning_apply(tv, &pp);
+        S.strictness = pp.threshold_offset;
+        if (query_get(r->query, "extract", v, sizeof(v))) pp.extract = !strcmp(v, "1");
         S.proc = processor_create(&pp, &S.spk);
         clips_reset();
         C.cap = CLIP_SECONDS * PROC_RATE;
@@ -677,6 +715,7 @@ static void handle(int fd) {
     if (get && (!strcmp(r.path, "/") || !strcmp(r.path, "/index.html")))
         respond(fd, 200, "text/html; charset=utf-8", index_html, index_html_len);
     else if (get && !strcmp(r.path, "/api/state")) api_state(fd);
+    else if (get && !strcmp(r.path, "/api/tuning")) api_tuning(fd);
     else if (get && !strcmp(r.path, "/api/session")) api_session(fd);
     else if (get && !strcmp(r.path, "/api/clip")) api_clip(fd, &r);
     else if (post && !strcmp(r.path, "/api/input")) api_input(fd, &r);

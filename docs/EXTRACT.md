@@ -30,12 +30,13 @@ M-series Mac.
 
 ## Use
 
-Experimental and off by default. Turn it on with the flag, the menu bar app
-(Settings > Voice extraction) or the web page's live test.
+On by default whenever an allowed voice has enrollment recordings. Turn it off
+with `--no-extract`, the menu bar app (Settings, "Remove other voices that talk
+over you") or the web page's live test, for example if your quiet speech gets cut.
 
 ```sh
-clearly process in.wav out.wav --extract
-clearly run --extract
+clearly run                  # extraction on
+clearly run --no-extract     # extraction off
 ```
 
 ## Measured

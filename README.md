@@ -90,7 +90,7 @@ enrolled. See [docs/VOICEPRINT.md](docs/VOICEPRINT.md).
 | `--hangover MS` | 300 | how long it keeps passing after speech |
 | `--no-speaker` | | open for any voice, no speaker check |
 | `--no-gate` | | noise suppression only |
-| `--extract` | off | experimental: remove other voices inside your speech, see [docs/EXTRACT.md](docs/EXTRACT.md) |
+| `--no-extract` | | turn off voice extraction (on by default), see [docs/EXTRACT.md](docs/EXTRACT.md) |
 
 `clearly process in.wav out.wav` runs the same chain offline.
 
