@@ -6,6 +6,7 @@
     void (^_onChange)(void);
     NSMutableArray<NSSlider*>* _sliders;
     NSMutableArray<NSTextField*>* _values;
+    NSButton* _extract;
 }
 
 - (instancetype)initWithChange:(void (^)(void))onChange {
@@ -60,8 +61,12 @@
         [grid rowAtIndex:(NSInteger)(2 * i)].rowAlignment = NSGridRowAlignmentLastBaseline;
     }
 
+    _extract = [NSButton checkboxWithTitle:@"Voice extraction: remove other voices that overlap yours"
+                                    target:self
+                                    action:@selector(toggledExtract:)];
+    _extract.toolTip = @"A small neural network keeps only the allowed voices inside your speech.";
     NSButton* reset = [NSButton buttonWithTitle:@"Restore Defaults" target:self action:@selector(reset:)];
-    NSStackView* stack = [NSStackView stackViewWithViews:@[ grid, reset ]];
+    NSStackView* stack = [NSStackView stackViewWithViews:@[ _extract, grid, reset ]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeTrailing;
     stack.spacing = 12;
@@ -77,6 +82,12 @@
         _sliders[i].floatValue = v;
         _values[i].stringValue = [NSString stringWithFormat:t->format, v];
     }
+    _extract.state = [NSUserDefaults.standardUserDefaults boolForKey:kPrefExtract] ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+- (void)toggledExtract:(NSButton*)b {
+    [NSUserDefaults.standardUserDefaults setBool:b.state == NSControlStateValueOn forKey:kPrefExtract];
+    [self changed];
 }
 
 - (void)slid:(NSSlider*)s {
@@ -92,6 +103,7 @@
 
 - (void)reset:(id)sender {
     for (int i = 0; i < prefs_tuning_count(); i++) [NSUserDefaults.standardUserDefaults removeObjectForKey:prefs_tuning(i)->key];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:kPrefExtract];
     [self refreshValues];
     [self changed];
 }

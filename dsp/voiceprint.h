@@ -1,6 +1,7 @@
 #ifndef CLEARLY_VOICEPRINT_H
 #define CLEARLY_VOICEPRINT_H
 
+#include "extract.h"
 #include "features.h"
 #include "gmm.h"
 
@@ -26,6 +27,8 @@ typedef struct {
     voice_t voices[VOICE_MAX];
     int allowed[VOICE_MAX];
     int n;
+    float emb[VOICE_MAX][EXTRACT_EMB];
+    int has_emb[VOICE_MAX];
 } speakers_t;
 
 // spectra: T frames of `bins` denoised power values; voiced: frames to learn from; held: 1 = calibration frame.

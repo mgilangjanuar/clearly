@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../cli/common.h"
 #include "../cli/wav.h"
 #include "../dsp/processor.h"
 #include "../dsp/resampler.h"
@@ -53,6 +54,7 @@ static int load_voices(speakers_t* s, const char* dir, const char* allow) {
             s->n++;
         }
     }
+    speakers_embed(s);
     return s->n;
 }
 
@@ -91,6 +93,64 @@ static int run_case(const char* title, const char* home, const char* allow, cons
     free(in);
     free(out);
     return fails;
+}
+
+// Runs x through a processor with extraction on and the speaker check off, so only the extractor removes voices.
+static float* extract_only(const char* home, const float* x, int n, int* extracting) {
+    speakers_t spk;
+    load_voices(&spk, home, "author");
+    proc_params_t pp;
+    proc_params_default(&pp);
+    pp.extract = 1;
+    pp.speaker_gate = 0;
+    processor_t* p = processor_create(&pp, &spk);
+    *extracting = processor_extracting(p);
+    int lat = processor_latency(p);
+    int len = n + lat + 2 * PROC_N;
+    float* in = calloc((size_t)len, sizeof(float));
+    float* out = calloc((size_t)len + PROC_N, sizeof(float));
+    memcpy(in, x, sizeof(float) * (size_t)n);
+    int total = 0;
+    for (int off = 0; off < len; off += 512) {
+        int k = len - off < 512 ? len - off : 512;
+        total += processor_process(p, in + off, k, out + total, len + PROC_N - total);
+    }
+    float* y = malloc(sizeof(float) * (size_t)n);
+    memcpy(y, out + lat, sizeof(float) * (size_t)n);
+    processor_destroy(p);
+    for (int i = 0; i < spk.n; i++) voice_free(&spk.voices[i]);
+    free(in);
+    free(out);
+    return y;
+}
+
+static double kept_db(const float* y, const float* x, int n) { return 10 * log10(energy(y, n) / (energy(x, n) + 1e-20) + 1e-12); }
+
+// The extractor alone: the author passes, an unenrolled voice talking alone is removed. Overlap SDR is reported only.
+static int run_extract(const char* home, const float* author, int na, const float* other, int no, const char* label,
+                       int strict, const char* out_path) {
+    int n = na < no ? na : no, ext = 0;
+    float g = (float)sqrt(energy(author, n) / (energy(other, n) + 1e-20));
+    float* o = malloc(sizeof(float) * (size_t)n);
+    float* mix = malloc(sizeof(float) * (size_t)n);
+    for (int i = 0; i < n; i++) o[i] = g * other[i], mix[i] = author[i] + o[i];
+    float* ya = extract_only(home, author, n, &ext);
+    float* yo = extract_only(home, o, n, &ext);
+    float* ym = extract_only(home, mix, n, &ext);
+    if (out_path) wav_write_mono16(out_path, ym, n, PROC_RATE);
+    double ka = kept_db(ya, author, n), ko = kept_db(yo, o, n);
+    double err = 0, err_in = 0;
+    for (int i = 0; i < n; i++) err += (double)(ym[i] - author[i]) * (ym[i] - author[i]), err_in += (double)o[i] * o[i];
+    double sdr_gain = 10 * log10(err_in / (err + 1e-20));
+    int ok = ext && ka > -4.0 && (!strict || ko < -10.0);
+    printf("  %-28s author alone %5.1f dB, other alone %6.1f dB, overlap SDR %+5.1f dB   %s\n", label, ka, ko, sdr_gain,
+           ok ? "ok" : "FAIL");
+    free(o);
+    free(mix);
+    free(ya);
+    free(yo);
+    free(ym);
+    return !ok;
 }
 
 int main(int argc, char** argv) {
@@ -149,6 +209,12 @@ int main(int argc, char** argv) {
     both[1].expect_pass = 1;
     snprintf(path, sizeof(path), "%s/out_author_colleague.wav", outdir);
     fails += run_case("case 2: author and colleague both allowed", home, "author,colleague", mix, total, both, nseg, path);
+
+    printf("\ncase 3: voice extraction only, speaker check off (allowed: author)\n");
+    snprintf(path, sizeof(path), "%s/out_extract_stranger.wav", outdir);
+    fails += run_extract(home, author, na, stranger, ns, "male stranger, unenrolled", 1, path);
+    snprintf(path, sizeof(path), "%s/out_extract_colleague.wav", outdir);
+    fails += run_extract(home, author, na, colleague, nc, "lookalike colleague (info)", 0, path);
 
     printf("\n%s (%d failure%s); listen: %s/mix.wav vs out_*.wav\n", fails ? "FAILED" : "PASSED", fails,
            fails == 1 ? "" : "s", outdir);

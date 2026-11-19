@@ -10,6 +10,8 @@ pick channel → resample to 48 kHz (also absorbs clock drift)
    ▼
 clean-up: 80 Hz high-pass → FFT → remove steady noise (fan, hum, room tone)
    ▼
+(--extract) keep only allowed voices per frequency bin, see EXTRACT.md
+   ▼
 is it speech?  pitch strength ≥ 0.6, SNR ≥ 5 dB, 3 frames in a row; a word's
                opening consonant ("ch", "s", "t") opens it early: 3 frames of
                energy 12 dB over the noise but not louder than your voice,

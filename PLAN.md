@@ -113,7 +113,10 @@ the browser's raw mic stream. See `docs/WEB.md`.
   Enrolling those voices as negatives helps. Next step: a small embedding network
   trained offline, with weights compiled into C arrays.
 - Noise that overlaps the author's speech is reduced only when it is stationary
-  or louder than the author. A neural mask is the upgrade path.
+  or louder than the author.
+- A voice that overlaps the author's speech: `--extract` (experimental, off by
+  default) removes about 3 dB of it on unseen speakers. Lookalike voices are not
+  separated yet. See `docs/EXTRACT.md`.
 - Rate is fixed at 48 kHz on the virtual side. Inputs at other rates are resampled.
 - The driver is ad-hoc signed. Distributing it needs Developer ID signing and
   notarization, plus a menu-bar app instead of the CLI.

@@ -28,6 +28,7 @@ typedef struct {
     int speaker_gate;
     int ceiling;
     int limiter;
+    int extract;
 } proc_params_t;
 
 typedef struct {
@@ -50,6 +51,7 @@ typedef struct {
     float voicing;
     float level_db;
     float f0;
+    const float* noisy;
 } proc_frame_t;
 
 typedef void (*proc_frame_cb)(void* ctx, const proc_frame_t* frame);
@@ -63,6 +65,7 @@ void processor_set_frame_cb(processor_t* p, proc_frame_cb cb, void* ctx);
 // Real-time safe. Returns samples written to out (at most n + PROC_HOP).
 int processor_process(processor_t* p, const float* in, int n, float* out, int max_out);
 int processor_latency(const processor_t* p);
+int processor_extracting(const processor_t* p);
 proc_stats_t* processor_stats(processor_t* p);
 
 #endif

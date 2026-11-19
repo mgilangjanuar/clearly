@@ -20,7 +20,9 @@ bundles the CLI (`Contents/Resources/clearly`) and the driver
 - **Voices**: check a voice to allow it (`clearly allow`), delete one, or enroll
   a new one in a window with a level meter and a speech-captured bar. Enrolling an
   existing name asks whether to add a recording (next text) or start over.
-- **Settings…**: sliders for every tuning flag. Changes apply after 0.4 s.
+- **Settings…**: sliders for every tuning flag, and the experimental **Voice
+  extraction** checkbox (`--extract`, see [EXTRACT.md](EXTRACT.md)). Changes
+  apply after 0.4 s.
 - **Tools**: the web tester, clean up a WAV file, score a WAV against your
   voices, show `~/.clearly`, install or reinstall the driver (asks for an admin
   password, then restarts Core Audio).

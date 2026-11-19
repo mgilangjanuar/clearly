@@ -59,6 +59,7 @@ int load_speakers(speakers_t* s, const char* allow_override, int verbose) {
         if (allow && *allow) s->allowed[i] = list_in(allow, s->voices[i].name);
         else s->allowed[i] = has_me ? !strcmp(s->voices[i].name, "me") : 1;
     }
+    speakers_embed(s);
     return s->n;
 }
 
@@ -490,4 +491,34 @@ int enroll_train_save(collector_t* c, const char* name, const char* device, int 
     }
     if (recordings) *recordings = used;
     return 0;
+}
+
+int speakers_embed(speakers_t* s) {
+    extractor_t* x = extract_create();
+    if (!x) return 0;
+    int done = 0;
+    for (int v = 0; v < s->n; v++) {
+        s->has_emb[v] = 0;
+        if (!s->allowed[v]) continue;
+        int idx[1000];
+        int nr = list_recordings(s->voices[v].name, idx, 1000);
+        collector_t c = {0};
+        unsigned char* held = NULL;
+        for (int r = 0; r < nr; r++) {
+            char path[1600];
+            recording_path(s->voices[v].name, idx[r], path, sizeof(path));
+            read_recording(path, &c, &held);
+        }
+        int nv = 0;
+        for (int t = 0; t < c.frames; t++)
+            if (c.voiced[t]) {
+                if (nv != t) memmove(c.spectra + (size_t)nv * PROC_BINS, c.spectra + (size_t)t * PROC_BINS, sizeof(float) * PROC_BINS);
+                nv++;
+            }
+        if (nv > 0 && extract_embed(x, c.spectra, nv, PROC_BINS, s->emb[v]) == 0) s->has_emb[v] = 1, done++;
+        free(held);
+        collector_free(&c);
+    }
+    extract_destroy(x);
+    return done;
 }

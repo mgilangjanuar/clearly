@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "biquad.h"
+#include "extract.h"
 #include "fft.h"
 
 #define N PROC_N
@@ -34,6 +35,7 @@
 #define FAR_MARGIN 2.0f
 #define FAR_SEED -1.0f
 #define FAR_RUN 4
+#define EXTRACT_HF_LO 107
 
 struct processor {
     proc_params_t p;
@@ -80,6 +82,9 @@ struct processor {
     float gmin;
     int band_lo, band_hi, wide_hi;
 
+    extractor_t* ext;
+    float mask[EXTRACT_BINS];
+
     proc_frame_cb cb;
     void* cb_ctx;
     proc_stats_t stats;
@@ -102,6 +107,7 @@ void proc_params_default(proc_params_t* p) {
     p->speaker_gate = 1;
     p->ceiling = 1;
     p->limiter = 1;
+    p->extract = 0;
 }
 
 static float db_to_lin(float db) { return powf(10.0f, db / 20.0f); }
@@ -137,12 +143,21 @@ processor_t* processor_create(const proc_params_t* params, const speakers_t* spe
     p->applied_gain = 1.0f;
     p->center = p->p.threshold_offset - p->p.hold;
     p->belief = p->center;
+    if (p->p.extract && speakers) {
+        float embs[EXTRACT_MAX_SPK * EXTRACT_EMB];
+        int n = 0;
+        for (int i = 0; i < speakers->n && n < EXTRACT_MAX_SPK; i++)
+            if (speakers->allowed[i] && speakers->has_emb[i])
+                memcpy(embs + (size_t)n++ * EXTRACT_EMB, speakers->emb[i], sizeof(float) * EXTRACT_EMB);
+        if (n && (p->ext = extract_create())) extract_set_speakers(p->ext, embs, n);
+    }
     return p;
 }
 
 void processor_destroy(processor_t* p) {
     if (!p) return;
     fft_destroy(p->fft);
+    extract_destroy(p->ext);
     voicing_destroy(p->voicing);
     mfcc_destroy(p->mfcc);
     free(p);
@@ -152,6 +167,8 @@ void processor_set_frame_cb(processor_t* p, proc_frame_cb cb, void* ctx) {
     p->cb = cb;
     p->cb_ctx = ctx;
 }
+
+int processor_extracting(const processor_t* p) { return p->ext != NULL; }
 
 int processor_latency(const processor_t* p) { return (N - HOP) + p->p.lookahead_hops * HOP; }
 
@@ -222,6 +239,18 @@ static void process_hop(processor_t* p, float* out) {
         p->gain[k] = s > p->gmin ? s : p->gmin;
         p->clean[k] = p->gain[k] * p->gain[k] * p->power[k];
         p->s2prev[k] = p->clean[k];
+    }
+    // The extractor's mask replaces the Wiener gain below 8 kHz and scales it above.
+    if (p->ext) {
+        extract_step(p->ext, p->power, p->mask);
+        float hf = 0.0f;
+        for (int k = EXTRACT_HF_LO; k < EXTRACT_BINS; k++) hf += p->mask[k];
+        hf /= (float)(EXTRACT_BINS - EXTRACT_HF_LO);
+        for (int k = 0; k < BINS; k++) {
+            float gk = k < EXTRACT_BINS ? p->mask[k] : p->gain[k] * hf;
+            p->gain[k] = gk > p->gmin ? gk : p->gmin;
+            p->clean[k] = p->gain[k] * p->gain[k] * p->power[k];
+        }
     }
 
     double e = 0;
@@ -360,7 +389,7 @@ static void process_hop(processor_t* p, float* out) {
     }
 
     if (p->cb) {
-        proc_frame_t f = {p->clean, BINS, voiced, snr_db, voicing, level_db, f0};
+        proc_frame_t f = {p->clean, BINS, voiced, snr_db, voicing, level_db, f0, p->power};
         p->cb(p->cb_ctx, &f);
     }
 

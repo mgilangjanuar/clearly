@@ -73,6 +73,8 @@ static int parse_dsp_opt(run_opts_t* o, int argc, char** argv, int* i) {
     else if (!strcmp(a, "--voice")) o->voice = NEXT();
     else if (!strcmp(a, "--no-speaker")) o->pp.speaker_gate = 0;
     else if (!strcmp(a, "--no-gate")) o->pp.gate = 0;
+    else if (!strcmp(a, "--extract")) o->pp.extract = 1;
+    else if (!strcmp(a, "--no-extract")) o->pp.extract = 0;
     else if (!strcmp(a, "--no-ceiling")) o->pp.ceiling = 0;
     else if (!strcmp(a, "--suppress")) o->pp.suppress_db = (float)atof(NEXT());
     else if (!strcmp(a, "--floor")) o->pp.floor_db = (float)atof(NEXT());

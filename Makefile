@@ -6,14 +6,15 @@ DRIVER  := $(BUILD)/ClearlyMic.driver
 HAL_DIR := /Library/Audio/Plug-Ins/HAL
 APP     := $(BUILD)/Clearly.app
 
-DSP_SRC := dsp/fft.c dsp/resampler.c dsp/features.c dsp/gmm.c dsp/voiceprint.c dsp/processor.c
+DSP_SRC := dsp/fft.c dsp/resampler.c dsp/features.c dsp/gmm.c dsp/voiceprint.c dsp/processor.c dsp/extract.c
+WEIGHTS := $(BUILD)/extract_weights.h
 CLI_SRC := cli/main.c cli/common.c cli/web.c cli/devices.c cli/engine.c cli/wav.c cli/config.c
 FRAMEWORKS := -framework CoreAudio -framework CoreFoundation
 APP_SRC := app/main.m app/graph.m app/enroll.m app/settings.m app/prefs.m
 APP_LIB_SRC := $(DSP_SRC) cli/common.c cli/devices.c cli/engine.c cli/wav.c cli/config.c
 APP_FRAMEWORKS := $(FRAMEWORKS) -framework AppKit -framework AVFoundation -framework ServiceManagement -framework UniformTypeIdentifiers
 
-.PHONY: all driver cli app test e2e web install uninstall install-app clean
+.PHONY: all driver cli app lib test e2e web install uninstall install-app clean
 
 all: driver cli
 
@@ -31,20 +32,24 @@ $(BUILD)/web_index.h: cli/web/index.html
 	@mkdir -p $(BUILD)
 	cd cli/web && xxd -i index.html > ../../$@
 
-$(BUILD)/clearly: $(DSP_SRC) $(CLI_SRC) $(BUILD)/web_index.h $(wildcard dsp/*.h cli/*.h shared/*.h)
+$(WEIGHTS): dsp/extract_weights.bin
+	@mkdir -p $(BUILD)
+	cd dsp && xxd -i extract_weights.bin > ../$@
+
+$(BUILD)/clearly: $(DSP_SRC) $(CLI_SRC) $(BUILD)/web_index.h $(WEIGHTS) $(wildcard dsp/*.h cli/*.h shared/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -I$(BUILD) -o $@ $(DSP_SRC) $(CLI_SRC) $(FRAMEWORKS) -lm
 
-$(BUILD)/test_dsp: tests/test_dsp.c $(DSP_SRC) $(wildcard dsp/*.h)
+$(BUILD)/test_dsp: tests/test_dsp.c $(DSP_SRC) $(wildcard dsp/*.h) $(WEIGHTS)
 	@mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -o $@ tests/test_dsp.c $(DSP_SRC) -lm
+	$(CC) $(CFLAGS) -I$(BUILD) -o $@ tests/test_dsp.c $(DSP_SRC) -lm
 
 app: $(APP)/Contents/MacOS/Clearly
 
-$(APP)/Contents/MacOS/Clearly: $(APP_SRC) $(wildcard app/*.h) app/Info.plist $(APP_LIB_SRC) $(wildcard dsp/*.h cli/*.h shared/*.h) $(BUILD)/clearly driver
+$(APP)/Contents/MacOS/Clearly: $(APP_SRC) $(wildcard app/*.h) app/Info.plist $(APP_LIB_SRC) $(WEIGHTS) $(wildcard dsp/*.h cli/*.h shared/*.h) $(BUILD)/clearly driver
 	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp app/Info.plist $(APP)/Contents/Info.plist
-	$(CC) $(CFLAGS) -fobjc-arc -mmacosx-version-min=13.0 $(ARCHS) -o $@ $(APP_SRC) $(APP_LIB_SRC) $(APP_FRAMEWORKS) -lm
+	$(CC) $(CFLAGS) -I$(BUILD) -fobjc-arc -mmacosx-version-min=13.0 $(ARCHS) -o $@ $(APP_SRC) $(APP_LIB_SRC) $(APP_FRAMEWORKS) -lm
 	cp $(BUILD)/clearly $(APP)/Contents/Resources/clearly
 	rm -rf $(APP)/Contents/Resources/ClearlyMic.driver
 	cp -R $(DRIVER) $(APP)/Contents/Resources/
@@ -54,6 +59,12 @@ install-app: app
 	rm -rf /Applications/Clearly.app
 	cp -R $(APP) /Applications/
 	@echo "installed /Applications/Clearly.app"
+
+lib: $(BUILD)/libclearly_dsp.dylib
+
+$(BUILD)/libclearly_dsp.dylib: $(DSP_SRC) $(wildcard dsp/*.h) $(WEIGHTS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -I$(BUILD) -dynamiclib -o $@ $(DSP_SRC) -lm
 
 test: $(BUILD)/test_dsp
 	./$(BUILD)/test_dsp

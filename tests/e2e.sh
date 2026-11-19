@@ -31,6 +31,7 @@ tts Kathy stranger2_test "$STRANGER2_TEXT"
 ./build/clearly enroll --name colleague --wav "$OUT/colleague_enroll.wav"
 ./build/clearly allow author
 
-cc -O2 -std=c11 -o build/test_e2e tests/test_e2e.c cli/wav.c dsp/fft.c dsp/resampler.c dsp/features.c dsp/gmm.c \
-    dsp/voiceprint.c dsp/processor.c -lm
+cc -O2 -std=c11 -Ibuild -o build/test_e2e tests/test_e2e.c cli/wav.c dsp/fft.c dsp/resampler.c dsp/features.c dsp/gmm.c \
+    dsp/voiceprint.c dsp/processor.c dsp/extract.c cli/common.c cli/config.c cli/devices.c \
+    -framework CoreAudio -framework CoreFoundation -lm
 ./build/test_e2e "$CLEARLY_HOME" "$OUT/author_test.wav" "$OUT/colleague_test.wav" "$OUT/stranger_test.wav" "$OUT/stranger2_test.wav" "$OUT"

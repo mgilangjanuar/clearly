@@ -488,6 +488,7 @@ static void api_start(int fd, const req_t* r) {
         proc_params_t pp;
         proc_params_default(&pp);
         pp.threshold_offset = S.strictness;
+        pp.extract = query_get(r->query, "extract", v, sizeof(v)) && !strcmp(v, "1");
         S.proc = processor_create(&pp, &S.spk);
         clips_reset();
         C.cap = CLIP_SECONDS * PROC_RATE;

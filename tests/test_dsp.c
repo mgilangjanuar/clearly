@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../dsp/extract.h"
 #include "../dsp/fft.h"
 #include "../dsp/gmm.h"
 #include "../dsp/processor.h"
@@ -223,6 +224,47 @@ static void test_gmm(void) {
     free(x);
 }
 
+static void test_extract_golden(void) {
+    puts("voice extractor");
+    extractor_t* x = extract_create();
+    CHECK(x != NULL, "embedded weights load");
+    FILE* f = fopen("tests/extract_golden.bin", "rb");
+    CHECK(f != NULL, "golden vector present");
+    if (!x || !f) {
+        if (f) fclose(f);
+        extract_destroy(x);
+        return;
+    }
+    unsigned hdr[3];
+    int ok = fread(hdr, sizeof(hdr), 1, f) == 1;
+    int te = (int)hdr[0], t = (int)hdr[1], bins = (int)hdr[2];
+    float* enroll = malloc(sizeof(float) * (size_t)te * bins);
+    float* noisy = malloc(sizeof(float) * (size_t)t * bins);
+    float emb_ref[EXTRACT_EMB], emb[EXTRACT_EMB];
+    float* mask_ref = malloc(sizeof(float) * (size_t)t * EXTRACT_BINS);
+    ok = ok && fread(enroll, sizeof(float), (size_t)te * bins, f) == (size_t)te * bins &&
+         fread(noisy, sizeof(float), (size_t)t * bins, f) == (size_t)t * bins &&
+         fread(emb_ref, sizeof(float), EXTRACT_EMB, f) == EXTRACT_EMB &&
+         fread(mask_ref, sizeof(float), (size_t)t * EXTRACT_BINS, f) == (size_t)t * EXTRACT_BINS;
+    fclose(f);
+    CHECK(ok, "golden vector readable");
+    extract_embed(x, enroll, te, bins, emb);
+    float de = 0, dm = 0;
+    for (int i = 0; i < EXTRACT_EMB; i++) de = fmaxf(de, fabsf(emb[i] - emb_ref[i]));
+    extract_set_speakers(x, emb, 1);
+    float mask[EXTRACT_BINS];
+    for (int i = 0; i < t; i++) {
+        extract_step(x, noisy + (size_t)i * bins, mask);
+        for (int k = 0; k < EXTRACT_BINS; k++) dm = fmaxf(dm, fabsf(mask[k] - mask_ref[(size_t)i * EXTRACT_BINS + k]));
+    }
+    CHECK(de < 1e-4f, "embedding matches PyTorch (max err %.2g)", de);
+    CHECK(dm < 1e-4f, "mask matches PyTorch (max err %.2g)", dm);
+    free(enroll);
+    free(noisy);
+    free(mask_ref);
+    extract_destroy(x);
+}
+
 int main(void) {
     test_fft();
     test_resampler();
@@ -230,6 +272,7 @@ int main(void) {
     test_denoise();
     test_gate();
     test_gmm();
+    test_extract_golden();
     printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }

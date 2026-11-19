@@ -30,6 +30,8 @@ void voice_path(const char* name, char* out, size_t len);
 // Loads every enrolled voice; `allow` decides which pass, the rest act as negatives.
 int load_speakers(speakers_t* s, const char* allow_override, int verbose);
 void free_speakers(speakers_t* s);
+// Extractor embeddings for allowed voices, from their enrollment recordings. Returns how many.
+int speakers_embed(speakers_t* s);
 AudioObjectID resolve_input(const char* sel, const config_t* cfg, char* err, int errlen);
 
 void collect_frame(void* ctx, const proc_frame_t* f);

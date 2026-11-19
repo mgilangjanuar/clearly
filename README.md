@@ -90,6 +90,7 @@ enrolled. See [docs/VOICEPRINT.md](docs/VOICEPRINT.md).
 | `--hangover MS` | 300 | how long it keeps passing after speech |
 | `--no-speaker` | | open for any voice, no speaker check |
 | `--no-gate` | | noise suppression only |
+| `--extract` | off | experimental: remove other voices inside your speech, see [docs/EXTRACT.md](docs/EXTRACT.md) |
 
 `clearly process in.wav out.wav` runs the same chain offline.
 
@@ -103,7 +104,8 @@ cli/web/  the web page (embedded into the binary at build time)
 app/      menu bar app (Objective-C, AppKit) around the same engine
 shared/   UIDs shared by driver and CLI
 tests/    unit tests and the TTS end-to-end test
-docs/     how it works, driver, voiceprint, web UI
+docs/     how it works, driver, voiceprint, voice extraction, web UI
+train/    offline training for the voice extractor (Python, not shipped)
 site/     static homepage (GitHub Pages)
 packaging/homebrew/  Homebrew formula for the tap
 ```

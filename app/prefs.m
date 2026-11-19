@@ -3,6 +3,7 @@
 #include <math.h>
 
 NSString* const kPrefRunning = @"running";
+NSString* const kPrefExtract = @"extract";
 
 static const tuning_t kTuning[] = {
     {@"strictness", @"Strictness", @"Raise to reject lookalike voices harder; lower if your own voice gets cut.", @"--strictness", @"%+.1f", -3, 3},
@@ -28,7 +29,9 @@ float prefs_tuning_default(int i) {
 }
 
 void prefs_register(void) {
-    NSMutableDictionary* d = [@{kPrefRunning : @YES} mutableCopy];
+    proc_params_t def;
+    proc_params_default(&def);
+    NSMutableDictionary* d = [@{kPrefRunning : @YES, kPrefExtract : @(def.extract != 0)} mutableCopy];
     for (int i = 0; i < prefs_tuning_count(); i++) d[kTuning[i].key] = @(prefs_tuning_default(i));
     [NSUserDefaults.standardUserDefaults registerDefaults:d];
 }
@@ -47,11 +50,13 @@ proc_params_t prefs_params(void) {
     p.hangover_ms = pref(6);
     p.voicing_min = pref(7);
     p.gain_db = pref(8);
+    p.extract = [NSUserDefaults.standardUserDefaults boolForKey:kPrefExtract];
     return p;
 }
 
 NSArray<NSString*>* prefs_cli_args(void) {
     NSMutableArray* a = [NSMutableArray array];
     for (int i = 0; i < prefs_tuning_count(); i++) [a addObjectsFromArray:@[ kTuning[i].flag, [NSString stringWithFormat:@"%g", pref(i)] ]];
+    [a addObject:[NSUserDefaults.standardUserDefaults boolForKey:kPrefExtract] ? @"--extract" : @"--no-extract"];
     return a;
 }
