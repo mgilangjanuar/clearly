@@ -270,6 +270,7 @@ static void process_hop(processor_t* p, float* out) {
     if (p->onset_run >= ONSET_RUN && p->onset_len < ONSET_MAX) {
         p->last_onset = p->frame;
         p->onset_len++;
+        if (near) p->far_gain = 1.0f;
     }
     // Pass level follows a running speaker confidence over the utterance. See docs/VOICEPRINT.md.
     float match = 1.0f;
@@ -326,6 +327,9 @@ static void process_hop(processor_t* p, float* out) {
     if (voiced && p->voiced_run == VOICED_RUN)
         for (int i = 0; i <= p->p.lookahead_hops; i++) p->slot_gain[i] = 1.0f;
     p->slot_far[p->delay_idx] = p->use_speaker ? p->far_gain : 1.0f;
+    // A near word opens its lookahead too; the slots may still hold a background voice's low gain.
+    if ((voiced && !far && p->voiced_run == VOICED_RUN) || (near && p->onset_run == ONSET_RUN && p->onset_len == 1))
+        for (int i = 0; i <= p->p.lookahead_hops; i++) p->slot_far[i] = 1.0f;
 
     int L = p->p.lookahead_hops;
     int out_idx = (p->delay_idx + 1) % (L + 1);
