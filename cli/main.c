@@ -45,7 +45,7 @@ static void usage(void) {
          "  --no-gate            noise suppression only, never gate\n"
          "  --suppress DB        max stationary-noise reduction (default 30)\n"
          "  --floor DB           attenuation of sound that is not an allowed voice (default 45)\n"
-         "  --lookahead MS       start passing this early before detected speech (default 32)\n"
+         "  --lookahead MS       start passing this early before detected speech (default 53)\n"
          "  --hangover MS        keep passing this long after speech (default 300)\n"
          "  --strictness X       raise (>0) or lower (<0) the speaker threshold (default 0)\n"
          "  --hold X             how far below your enrolled match your voice still passes (default 2)\n"

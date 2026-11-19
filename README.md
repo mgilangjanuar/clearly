@@ -86,7 +86,7 @@ enrolled. See [docs/VOICEPRINT.md](docs/VOICEPRINT.md).
 | `--near DB` | 12 | voices this many dB below your speaking level count as background; raise if you get cut when leaning back, `0` turns it off |
 | `--suppress DB` | 30 | stationary noise reduction depth |
 | `--floor DB` | 45 | attenuation of sound that is not an allowed voice |
-| `--lookahead MS` | 32 | how early your voice starts passing before detected speech |
+| `--lookahead MS` | 53 | how early your voice starts passing before detected speech |
 | `--hangover MS` | 300 | how long it keeps passing after speech |
 | `--no-speaker` | | open for any voice, no speaker check |
 | `--no-gate` | | noise suppression only |

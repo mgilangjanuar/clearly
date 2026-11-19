@@ -22,7 +22,7 @@ is it close to the mic?  within 12 dB of your speaking level, else background
 is it an allowed voice?  voiceprint score vs every enrolled profile
    ▼
 pass level: follows how sure Clearly is that this utterance is an allowed
-      voice (smoothly, no on/off switch); 32 ms early, 300 ms hangover;
+      voice (smoothly, no on/off switch); 53 ms early, 300 ms hangover;
       not an allowed voice = −45 dB. Loud non-speech is clamped below your level.
    ▼
 limiter → ring buffer → "Clearly Feed" (hidden device)
@@ -30,7 +30,7 @@ limiter → ring buffer → "Clearly Feed" (hidden device)
 driver loops it back → "Clearly Microphone" → Zoom / Meet / Teams
 ```
 
-Added delay is about 90 ms. Details: [DRIVER.md](DRIVER.md) for the device and
+Added delay is about 110 ms. Details: [DRIVER.md](DRIVER.md) for the device and
 loopback, [VOICEPRINT.md](VOICEPRINT.md) for the speaker model.
 
 ## What a voice profile is

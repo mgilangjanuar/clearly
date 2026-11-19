@@ -83,7 +83,8 @@ struct processor {
     int band_lo, band_hi, wide_hi;
 
     extractor_t* ext;
-    float mask[EXTRACT_BINS];
+    float mask[EXTRACT_BINS], xgain[BINS];
+    float dre[N], dim[N], dola[N], det[HOP];
 
     proc_frame_cb cb;
     void* cb_ctx;
@@ -94,7 +95,7 @@ void proc_params_default(proc_params_t* p) {
     p->suppress_db = 30.0f;
     p->floor_db = 45.0f;
     p->hangover_ms = 300.0f;
-    p->lookahead_hops = 3;
+    p->lookahead_hops = 5;
     p->voicing_min = 0.5f;
     p->snr_min_db = 5.0f;
     p->threshold_offset = 0.0f;
@@ -240,7 +241,7 @@ static void process_hop(processor_t* p, float* out) {
         p->clean[k] = p->gain[k] * p->gain[k] * p->power[k];
         p->s2prev[k] = p->clean[k];
     }
-    // The extractor's mask replaces the Wiener gain below 8 kHz and scales it above.
+    // Detection keeps the Wiener signal; the extractor's mask only shapes the output audio.
     if (p->ext) {
         extract_step(p->ext, p->power, p->mask);
         float hf = 0.0f;
@@ -248,9 +249,24 @@ static void process_hop(processor_t* p, float* out) {
         hf /= (float)(EXTRACT_BINS - EXTRACT_HF_LO);
         for (int k = 0; k < BINS; k++) {
             float gk = k < EXTRACT_BINS ? p->mask[k] : p->gain[k] * hf;
-            p->gain[k] = gk > p->gmin ? gk : p->gmin;
-            p->clean[k] = p->gain[k] * p->gain[k] * p->power[k];
+            p->xgain[k] = gk > p->gmin ? gk : p->gmin;
         }
+        memcpy(p->dre, p->re, sizeof(p->dre));
+        memcpy(p->dim, p->im, sizeof(p->dim));
+        for (int k = 0; k < BINS; k++) {
+            float gk = p->gain[k];
+            p->dre[k] *= gk;
+            p->dim[k] *= gk;
+            if (k > 0 && k < N / 2) {
+                p->dre[N - k] *= gk;
+                p->dim[N - k] *= gk;
+            }
+        }
+        fft_inverse(p->fft, p->dre, p->dim);
+        for (int i = 0; i < N; i++) p->dola[i] += p->dre[i] * p->win[i];
+        memcpy(p->det, p->dola, sizeof(p->det));
+        memmove(p->dola, p->dola + HOP, sizeof(float) * (N - HOP));
+        memset(p->dola + N - HOP, 0, sizeof(float) * HOP);
     }
 
     double e = 0;
@@ -259,8 +275,9 @@ static void process_hop(processor_t* p, float* out) {
 
     mfcc_compute(p->mfcc, p->clean, 1.0f, p->ceps[0]);
 
+    const float* out_gain = p->ext ? p->xgain : p->gain;
     for (int k = 0; k < BINS; k++) {
-        float gk = p->gain[k];
+        float gk = out_gain[k];
         p->re[k] *= gk;
         p->im[k] *= gk;
         if (k > 0 && k < N / 2) {
@@ -276,7 +293,7 @@ static void process_hop(processor_t* p, float* out) {
     memmove(p->ola, p->ola + HOP, sizeof(float) * (N - HOP));
     memset(p->ola + N - HOP, 0, sizeof(float) * HOP);
 
-    float voicing = voicing_push(p->voicing, slot, HOP);
+    float voicing = voicing_push(p->voicing, p->ext ? p->det : slot, HOP);
     float f0 = voicing_f0(p->voicing);
     feat_stack(p->ceps[0], p->ceps[2], f0, p->feat);
     memcpy(p->ceps[2], p->ceps[1], sizeof(p->ceps[1]));

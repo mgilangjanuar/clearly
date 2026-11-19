@@ -89,10 +89,10 @@ the browser's raw mic stream. See `docs/WEB.md`.
 |--------------------------------|------|
 | input device buffer            | ~10  |
 | WOLA (one hop + priming)       | ~21  |
-| gate lookahead (default 3 hops)| ~32  |
+| gate lookahead (default 5 hops)| ~53  |
 | ring target                    | ~16  |
 | driver loopback                | ~10  |
-| **total**                      | ~90  |
+| **total**                      | ~110 |
 
 ## Milestones (this turn)
 
