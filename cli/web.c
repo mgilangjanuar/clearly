@@ -27,7 +27,7 @@
 #include "web_index.h"
 
 #define MAX_BODY (8u << 20)
-#define CLIP_SECONDS 30
+#define CLIP_SECONDS 60
 #define IDLE_TIMEOUT 15.0
 #define MIN_SPEECH 8.0
 

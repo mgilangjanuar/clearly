@@ -247,6 +247,8 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
         <div class="stat"><b id="tIn">–</b><span>mic level</span></div>
         <div class="stat"><b id="tOut">–</b><span>sent to meeting</span></div>
       </div>
+      <label class="lbl">Read this aloud at your normal meeting volume (about 60 s)</label>
+      <div class="passage">So here's where we are with the project. The first part is done, and the numbers look better than we expected. We had some trouble with the setup last week, but the team fixed it on Thursday, and everything has been stable since then. <i>(lean back a little)</i> Now, the second part is harder. We still need answers from the client about the budget, the timeline and who signs off on the final design. I sent them an email on Monday, and I'll call them again tomorrow morning. <i>(speak softly)</i> If they don't reply by Friday, we should probably move the review to next week. <i>(normal voice)</i> One more thing: please put your questions in the shared document before the end of the day, so I can sort them before our next call. Does that sound okay to everyone? Great. Let's take five minutes, and then we'll go through the slides one by one.</div>
       <canvas id="chart" width="1600" height="240"></canvas>
       <div class="legend">
         <span><i style="background:var(--accent)"></i>voice match</span>
@@ -256,7 +258,7 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
     </div>
     <div id="players" class="hidden">
       <div class="players">
-        <div><label class="lbl">Your mic (raw, last 30 s)</label><audio controls id="clipIn"></audio></div>
+        <div><label class="lbl">Your mic (raw, last 60 s)</label><audio controls id="clipIn"></audio></div>
         <div><label class="lbl">What the meeting would hear</label><audio controls id="clipOut"></audio></div>
       </div>
     </div>

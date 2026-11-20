@@ -25,8 +25,8 @@ port. The server is part of the `clearly` binary: a small HTTP/1.1 loop in
 - **Test live**: runs the full chain with the enrolled voices and the same
   settings as the menu bar app: a place preset (Quiet room, Office, Noisy,
   Outdoor), voice extraction and the advanced sliders. They apply when you start
-  a test, and the page remembers them in this browser. It shows the match score, speech detection, whether your voice is passing and a
-  timeline. After you stop, you can play back the last 30 s of raw mic and of the
+  a test, and the page remembers them in this browser. It shows a passage of about 60 s to read, the match score, speech detection, whether your voice is passing and a
+  timeline. After you stop, you can play back the last 60 s of raw mic and of the
   processed output. Nothing goes to Clearly Microphone from this page.
 
 ### Audio source
