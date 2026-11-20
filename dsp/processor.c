@@ -36,6 +36,8 @@
 #define FAR_SEED -1.0f
 #define FAR_RUN 4
 #define EXTRACT_HF_LO 107
+#define EXTRACT_FLOOR 0.3f
+#define EXTRACT_RELEASE 0.875f
 #define LEVEL_MIN_DB -6.0f
 #define LEVEL_MAX_DB 24.0f
 
@@ -85,7 +87,7 @@ struct processor {
     int band_lo, band_hi, wide_hi;
 
     extractor_t* ext;
-    float mask[EXTRACT_BINS], xpow[EXTRACT_BINS], xgain[BINS];
+    float mask[EXTRACT_BINS], mask_hold[EXTRACT_BINS], xpow[EXTRACT_BINS], xgain[BINS];
     float dre[N], dim[N], dola[N], det[HOP];
 
     proc_frame_cb cb;
@@ -258,6 +260,13 @@ static void process_hop(processor_t* p, float* out) {
         float lg = voice_level_gain(p), lg2 = lg * lg;
         for (int k = 0; k < EXTRACT_BINS; k++) p->xpow[k] = p->power[k] * lg2;
         extract_step(p->ext, p->xpow, p->mask);
+        // The mask sometimes drops your own voice for a few hops; a floor and a slow release keep words whole.
+        for (int k = 0; k < EXTRACT_BINS; k++) {
+            float m = p->mask[k], r = p->mask_hold[k] * EXTRACT_RELEASE;
+            m = m > r ? m : r;
+            p->mask_hold[k] = m;
+            p->mask[k] = m > EXTRACT_FLOOR ? m : EXTRACT_FLOOR;
+        }
         float hf = 0.0f;
         for (int k = EXTRACT_HF_LO; k < EXTRACT_BINS; k++) hf += p->mask[k];
         hf /= (float)(EXTRACT_BINS - EXTRACT_HF_LO);
