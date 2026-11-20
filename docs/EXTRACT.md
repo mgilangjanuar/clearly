@@ -21,6 +21,9 @@ your voice embedding (128 numbers) ──────────┘
   frequency bin below 8 kHz: near 1 where your voice dominates, near 0 where
   another voice or noise dominates. Above 8 kHz, Clearly scales the denoiser
   gain by the mean gain of 5 to 8 kHz.
+- **Level.** The network was trained on voices at −35 to −15 dBFS. Clearly
+  scales its input to your voice at about −20 dBFS, so a quiet mic still gets a
+  full mask.
 - **Several allowed voices.** Each one gets its own mask, and Clearly keeps the
   largest gain of all of them.
 - The speaker gate still runs after extraction, on the extracted voice.

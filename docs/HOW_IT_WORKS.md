@@ -25,6 +25,10 @@ pass level: follows how sure Clearly is that this utterance is an allowed
       voice (smoothly, no on/off switch); 53 ms early, 300 ms hangover;
       not an allowed voice = −45 dB. Loud non-speech is clamped below your level.
    ▼
+leveler: brings your voice to about −20 dBFS (−6 to +24 dB), from your
+      tracked speaking level. A virtual mic has no input volume for the
+      meeting app's auto gain to raise.
+   ▼
 limiter → ring buffer → "Clearly Feed" (hidden device)
    ▼
 driver loops it back → "Clearly Microphone" → Zoom / Meet / Teams

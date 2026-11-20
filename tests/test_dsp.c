@@ -118,6 +118,7 @@ static void test_wola_identity(void) {
     pp.gate = 0;
     pp.ceiling = 0;
     pp.limiter = 0;
+    pp.level = 0;
     pp.hpf_hz = 0;
     pp.lookahead_hops = 2;
     processor_t* p = processor_create(&pp, NULL);
@@ -140,6 +141,7 @@ static void test_denoise(void) {
     proc_params_default(&pp);
     pp.gate = 0;
     pp.ceiling = 0;
+    pp.level = 0;
     processor_t* p = processor_create(&pp, NULL);
     int n = 48000 * 6;
     float* x = malloc(sizeof(float) * n);
@@ -182,6 +184,7 @@ static void test_gate(void) {
     puts("voice gate");
     proc_params_t pp;
     proc_params_default(&pp);
+    pp.level = 0;
     processor_t* p = processor_create(&pp, NULL);
     int n = 48000 * 8;
     float* x = malloc(sizeof(float) * n);
@@ -203,6 +206,39 @@ static void test_gate(void) {
     CHECK(voice > -2, "voiced tone passes (%.1f dB)", voice);
     CHECK(clap < -30, "loud click outside speech gated (%.1f dB)", clap);
     CHECK(hiss < -30, "loud broadband noise gated (%.1f dB)", hiss);
+    processor_destroy(p);
+    free(x);
+    free(y);
+}
+
+static void test_level(void) {
+    puts("voice leveler");
+    proc_params_t pp;
+    proc_params_default(&pp);
+    processor_t* p = processor_create(&pp, NULL);
+    int n = 48000 * 10;
+    float* x = malloc(sizeof(float) * n);
+    float* y = malloc(sizeof(float) * n);
+    double ph = 0, in_e = 0, out_e = 0;
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        double t = (double)i / 48000;
+        int on = t > 1 && fmod(t, 0.6) < 0.4;
+        ph += 2 * M_PI * (140 + 20 * sin(2 * M_PI * 0.7 * t)) / 48000;
+        double v = 0.0005 * gauss();
+        if (on)
+            for (int h = 1; h <= 10; h++) v += 0.012 * sin(h * ph) / h;
+        x[i] = (float)v;
+    }
+    run_proc(p, x, n, y);
+    for (int i = 48000 * 7; i < n; i++) {
+        double ft = fmod((double)i / 48000, 0.6);
+        if (ft < 0.05 || ft > 0.35) continue;
+        in_e += (double)x[i] * x[i], out_e += (double)y[i] * y[i], m++;
+    }
+    double in = 10 * log10(in_e / m), out = 10 * log10(out_e / m);
+    CHECK(out > pp.level_target_db - 3 && out < pp.level_target_db + 3, "quiet voice at %.1f dBFS leaves at %.1f dBFS",
+          in, out);
     processor_destroy(p);
     free(x);
     free(y);
@@ -271,6 +307,7 @@ int main(void) {
     test_wola_identity();
     test_denoise();
     test_gate();
+    test_level();
     test_gmm();
     test_extract_golden();
     printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");

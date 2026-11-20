@@ -91,6 +91,8 @@ enrolled. See [docs/VOICEPRINT.md](docs/VOICEPRINT.md).
 | `--no-speaker` | | open for any voice, no speaker check |
 | `--no-gate` | | noise suppression only |
 | `--no-extract` | | turn off voice extraction (on by default), see [docs/EXTRACT.md](docs/EXTRACT.md) |
+| `--gain DB` | 0 | extra output gain on top of the leveler |
+| `--no-level` | | keep your mic's own level; by default your voice reaches the meeting at about −20 dBFS |
 
 `clearly process in.wav out.wav` runs the same chain offline.
 

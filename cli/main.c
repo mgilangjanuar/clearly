@@ -54,6 +54,7 @@ static void usage(void) {
          "  --voicing X          voicing threshold 0..1 (default 0.5)\n"
          "  --gain DB            output makeup gain (default 0)\n"
          "  --no-ceiling         don't clamp non-voice sounds louder than your voice\n"
+         "  --no-level           don't bring your voice to a steady meeting level (on by default)\n"
          "  --quiet              no live meter");
 }
 
@@ -77,6 +78,7 @@ static int parse_dsp_opt(run_opts_t* o, int argc, char** argv, int* i) {
     else if (!strcmp(a, "--extract")) o->pp.extract = 1;
     else if (!strcmp(a, "--no-extract")) o->pp.extract = 0;
     else if (!strcmp(a, "--no-ceiling")) o->pp.ceiling = 0;
+    else if (!strcmp(a, "--no-level")) o->pp.level = 0;
     else if (!strcmp(a, "--suppress")) o->pp.suppress_db = (float)atof(NEXT());
     else if (!strcmp(a, "--floor")) o->pp.floor_db = (float)atof(NEXT());
     else if (!strcmp(a, "--lookahead")) o->pp.lookahead_hops = (int)lround(atof(NEXT()) / 1000.0 * PROC_RATE / PROC_HOP);

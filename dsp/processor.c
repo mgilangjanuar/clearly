@@ -36,6 +36,8 @@
 #define FAR_SEED -1.0f
 #define FAR_RUN 4
 #define EXTRACT_HF_LO 107
+#define LEVEL_MIN_DB -6.0f
+#define LEVEL_MAX_DB 24.0f
 
 struct processor {
     proc_params_t p;
@@ -78,12 +80,12 @@ struct processor {
     float gate_gain, gate_floor, att_coef, rel_coef;
     float author_db;
     float limiter_env, limiter_rel;
-    float makeup;
+    float makeup, level_gain;
     float gmin;
     int band_lo, band_hi, wide_hi;
 
     extractor_t* ext;
-    float mask[EXTRACT_BINS], xgain[BINS];
+    float mask[EXTRACT_BINS], xpow[EXTRACT_BINS], xgain[BINS];
     float dre[N], dim[N], dola[N], det[HOP];
 
     proc_frame_cb cb;
@@ -103,15 +105,23 @@ void proc_params_default(proc_params_t* p) {
     p->near_db = 12.0f;
     p->gain_db = 0.0f;
     p->ceiling_margin_db = 3.0f;
+    p->level_target_db = -20.0f;
     p->hpf_hz = 80.0f;
     p->gate = 1;
     p->speaker_gate = 1;
     p->ceiling = 1;
     p->limiter = 1;
+    p->level = 1;
     p->extract = 1;
 }
 
 static float db_to_lin(float db) { return powf(10.0f, db / 20.0f); }
+
+// Gain that brings your voice to the target level, from your tracked speaking level.
+static float voice_level_gain(const processor_t* p) {
+    float g = p->p.level_target_db - p->author_db;
+    return db_to_lin(g < LEVEL_MIN_DB ? LEVEL_MIN_DB : g > LEVEL_MAX_DB ? LEVEL_MAX_DB : g);
+}
 
 processor_t* processor_create(const proc_params_t* params, const speakers_t* speakers) {
     processor_t* p = calloc(1, sizeof(*p));
@@ -135,6 +145,7 @@ processor_t* processor_create(const proc_params_t* params, const speakers_t* spe
     p->hang_hops = (int)(p->p.hangover_ms / 1000.0f * PROC_RATE / HOP + 0.5f);
     p->last_active = p->last_near = p->last_onset = p->last_voiced = -1000000;
     p->author_db = speakers_level_db(speakers);
+    p->level_gain = p->p.level ? voice_level_gain(p) : 1.0f;
     p->band_lo = (int)(300.0 * N / PROC_RATE);
     p->band_hi = (int)(3500.0 * N / PROC_RATE);
     p->wide_hi = (int)(8000.0 * N / PROC_RATE);
@@ -243,7 +254,10 @@ static void process_hop(processor_t* p, float* out) {
     }
     // Detection keeps the Wiener signal; the extractor's mask only shapes the output audio.
     if (p->ext) {
-        extract_step(p->ext, p->power, p->mask);
+        // The extractor was trained on voices at -35 to -15 dBFS; a quiet mic gets a weak mask.
+        float lg = voice_level_gain(p), lg2 = lg * lg;
+        for (int k = 0; k < EXTRACT_BINS; k++) p->xpow[k] = p->power[k] * lg2;
+        extract_step(p->ext, p->xpow, p->mask);
         float hf = 0.0f;
         for (int k = EXTRACT_HF_LO; k < EXTRACT_BINS; k++) hf += p->mask[k];
         hf /= (float)(EXTRACT_BINS - EXTRACT_HF_LO);
@@ -389,12 +403,15 @@ static void process_hop(processor_t* p, float* out) {
     float pass = active ? p->pass_now * p->slot_far[out_idx] : 0.0f;
     int open = !p->p.gate || pass >= 0.5f;
     float target = p->p.gate ? p->gate_floor + (1.0f - p->gate_floor) * pass : 1.0f;
+    float lg0 = p->level_gain, lg1 = p->p.level ? voice_level_gain(p) : 1.0f;
+    p->level_gain = lg1;
     double in_e = 0, out_e = 0;
     for (int i = 0; i < HOP; i++) {
         float c = target > p->gate_gain ? p->att_coef : p->rel_coef;
         p->gate_gain = target + c * (p->gate_gain - target);
         float ramp = g0 + (g1 - g0) * (float)i / HOP;
-        float y = src[i] * ramp * p->gate_gain * p->makeup;
+        float lg = lg0 + (lg1 - lg0) * (float)i / HOP;
+        float y = src[i] * ramp * p->gate_gain * p->makeup * lg;
         if (p->p.limiter) {
             float a = fabsf(y);
             p->limiter_env = a > p->limiter_env ? a : p->limiter_env * p->limiter_rel;

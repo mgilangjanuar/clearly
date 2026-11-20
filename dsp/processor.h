@@ -23,11 +23,13 @@ typedef struct {
     float near_db;
     float gain_db;
     float ceiling_margin_db;
+    float level_target_db;
     float hpf_hz;
     int gate;
     int speaker_gate;
     int ceiling;
     int limiter;
+    int level;
     int extract;
 } proc_params_t;
 

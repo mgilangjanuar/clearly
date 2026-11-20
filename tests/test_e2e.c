@@ -64,6 +64,7 @@ static int run_case(const char* title, const char* home, const char* allow, cons
     load_voices(&spk, home, allow);
     proc_params_t pp;
     proc_params_default(&pp);
+    pp.level = 0;
     processor_t* p = processor_create(&pp, &spk);
     int lat = processor_latency(p);
     int len = n + lat + 2 * PROC_N;
@@ -103,6 +104,7 @@ static float* extract_only(const char* home, const float* x, int n, int* extract
     proc_params_default(&pp);
     pp.extract = 1;
     pp.speaker_gate = 0;
+    pp.level = 0;
     processor_t* p = processor_create(&pp, &spk);
     *extracting = processor_extracting(p);
     int lat = processor_latency(p);
