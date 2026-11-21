@@ -261,11 +261,13 @@ static void process_hop(processor_t* p, float* out) {
         for (int k = 0; k < EXTRACT_BINS; k++) p->xpow[k] = p->power[k] * lg2;
         extract_step(p->ext, p->xpow, p->mask);
         // The mask sometimes drops your own voice for a few hops; a floor and a slow release keep words whole.
+        // The floor follows the speaker match, so a voice that is not yours still gets the full mask.
+        float floor = EXTRACT_FLOOR * p->pass_now;
         for (int k = 0; k < EXTRACT_BINS; k++) {
             float m = p->mask[k], r = p->mask_hold[k] * EXTRACT_RELEASE;
             m = m > r ? m : r;
             p->mask_hold[k] = m;
-            p->mask[k] = m > EXTRACT_FLOOR ? m : EXTRACT_FLOOR;
+            p->mask[k] = m > floor ? m : floor;
         }
         float hf = 0.0f;
         for (int k = EXTRACT_HF_LO; k < EXTRACT_BINS; k++) hf += p->mask[k];
