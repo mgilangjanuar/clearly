@@ -18,6 +18,8 @@
 #define PSD_SMOOTH 0.85f
 #define VOICED_RUN 3
 #define LEVEL_STEP 0.05f
+#define LEVEL_STEP_FAST 0.3f
+#define LEVEL_FAST_HOPS 150
 #define SCORE_CLIP 10.0f
 #define SNR_SPAN_DB 15.0f
 #define BELIEF_SPAN 48.0f
@@ -81,6 +83,7 @@ struct processor {
     int hang_hops;
     float gate_gain, gate_floor, att_coef, rel_coef;
     float author_db;
+    int level_n;
     float limiter_env, limiter_rel;
     float makeup, level_gain;
     float gmin;
@@ -120,6 +123,12 @@ void proc_params_default(proc_params_t* p) {
 static float db_to_lin(float db) { return powf(10.0f, db / 20.0f); }
 
 // Gain that brings your voice to the target level, from your tracked speaking level.
+// Your level today may differ from enrollment; the first 1.6 s of verified speech adapt it fast.
+static void track_level(processor_t* p, float level_db, int verified) {
+    float step = verified && p->level_n++ < LEVEL_FAST_HOPS ? LEVEL_STEP_FAST : LEVEL_STEP;
+    p->author_db += level_db > p->author_db ? step : -step;
+}
+
 static float voice_level_gain(const processor_t* p) {
     float g = p->p.level_target_db - p->author_db;
     return db_to_lin(g < LEVEL_MIN_DB ? LEVEL_MIN_DB : g > LEVEL_MAX_DB ? LEVEL_MAX_DB : g);
@@ -379,12 +388,12 @@ static void process_hop(processor_t* p, float* out) {
         if (voiced) p->last_voiced = p->frame;
         p->far_run = far && p->far_gain < 0.5f ? p->far_run + 1 : 0;
         int mine = voiced && s > p->center && (far ? p->far_conf > p->center : match > 0.5f);
-        if (mine) p->author_db += level_db > p->author_db ? LEVEL_STEP : -LEVEL_STEP;
+        if (mine) track_level(p, level_db, 1);
         if (voiced && (near || p->far_gain > 0.5f)) p->last_active = p->frame;
         if (p->far_run >= FAR_RUN && p->frame - p->last_active <= (long)(p->p.lookahead_hops + p->hang_hops))
             p->last_active = p->frame - p->p.lookahead_hops - p->hang_hops - 1;
     } else if (voiced && near) {
-        p->author_db += level_db > p->author_db ? LEVEL_STEP : -LEVEL_STEP;
+        track_level(p, level_db, 0);
         p->last_active = p->frame;
     }
     p->pass_now = match;
