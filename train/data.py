@@ -90,7 +90,8 @@ def synth_noise(n, rng):
 
 
 class Mixer:
-    def __init__(self, split, seed=0):
+    def __init__(self, split, seed=0, seg=SEG):
+        self.seg = seg
         prep = DATA / "prep"
         self.index = json.loads((prep / "index.json").read_text())[split]
         self.speakers = sorted(self.index)
@@ -111,6 +112,14 @@ class Mixer:
         return self.noises
 
     def segment(self, spk, n):
+        if n > SEG:
+            # Long segments: several sentences of the same speaker with short pauses between them.
+            out, i = np.zeros(n, np.float32), int(self.rng.integers(0, RATE))
+            while i < n:
+                x = load48(self.rng.choice(self.index[spk]["target"]))[: n - i]
+                out[i : i + len(x)] = x
+                i += len(x) + int(self.rng.uniform(0.2, 1.5) * RATE)
+            return out
         f = self.rng.choice(self.index[spk]["target"])
         x = load48(f)
         if len(x) >= n:
@@ -124,6 +133,17 @@ class Mixer:
     def turn(self, spk, n):
         """A voice that may talk for only part of the segment (turn-taking or full overlap)."""
         x = self.segment(spk, n)
+        if n > SEG:
+            # Several turns: the voice stops and starts again inside the segment.
+            env = np.zeros(n, np.float32)
+            for _ in range(int(self.rng.integers(1, 5))):
+                a = int(self.rng.integers(0, n))
+                env[a : a + int(self.rng.uniform(1, 8) * RATE)] = 1.0
+            if self.rng.random() < 0.3:
+                env[:] = 1.0
+            k = np.hanning(4801).astype(np.float32)
+            env = np.convolve(env, k / k.sum(), "same").astype(np.float32)
+            return x * env
         if self.rng.random() < 0.4:
             a = self.rng.integers(0, n // 2)
             b = self.rng.integers(a + n // 4, n + 1)
@@ -150,30 +170,30 @@ class Mixer:
         spk = self.speakers[rng.integers(len(self.speakers))]
         others = [s for s in self.speakers if s != spk]
         has_target = rng.random() >= P_NO_TARGET
-        target = self.turn(spk, SEG) if has_target else np.zeros(SEG, np.float32)
-        target = fftconvolve(target, rir(rng))[:SEG].astype(np.float32)
+        target = self.turn(spk, self.seg) if has_target else np.zeros(self.seg, np.float32)
+        target = fftconvolve(target, rir(rng))[:self.seg].astype(np.float32)
         ref = active_rms(target) if has_target else 10 ** (-30 / 20)
         if has_target:
             target *= 10 ** (rng.uniform(-35, -15) / 20) / ref
             ref = active_rms(target)
         n_int = rng.choice(3, p=P_INTERFERERS) if has_target else rng.choice([1, 2], p=[0.7, 0.3])
-        interf = np.zeros(SEG, np.float32)
+        interf = np.zeros(self.seg, np.float32)
         for _ in range(n_int):
             o = others[rng.integers(len(others))]
-            y = fftconvolve(self.turn(o, SEG), rir(rng))[:SEG].astype(np.float32)
+            y = fftconvolve(self.turn(o, self.seg), rir(rng))[:self.seg].astype(np.float32)
             sir = rng.uniform(-5, 10) if rng.random() < 0.75 else rng.uniform(10, 25)
             interf += y / (active_rms(y) + 1e-9) * ref * 10 ** (-sir / 20)
         bank = self.noise_bank()
         if bank and rng.random() < 0.6:
             nb = bank[rng.integers(len(bank))]
-            i = rng.integers(0, len(nb) - SEG)
-            seg = np.array(nb[i : i + SEG], np.float32)
+            i = rng.integers(0, len(nb) - self.seg)
+            seg = np.array(nb[i : i + self.seg], np.float32)
             noise = seg / (rms(seg) + 1e-9)
         else:
-            noise = synth_noise(SEG, rng)
+            noise = synth_noise(self.seg, rng)
         noise = noise * ref * 10 ** (-rng.uniform(0, 35) / 20)
         g_mic = shelf(np.eye(1, 4096, 0, dtype=np.float32)[0], rng)
-        parts = [fftconvolve(s, g_mic)[:SEG].astype(np.float32) for s in (target, interf, noise)]
+        parts = [fftconvolve(s, g_mic)[:self.seg].astype(np.float32) for s in (target, interf, noise)]
         peak = np.abs(parts[0] + parts[1] + parts[2]).max()
         if peak > 0.95:
             parts = [p * 0.95 / peak for p in parts]
@@ -189,13 +209,13 @@ class Mixer:
 
 
 class MixDataset(torch.utils.data.IterableDataset):
-    def __init__(self, split, seed=0, length=None):
-        self.split, self.seed, self.length = split, seed, length
+    def __init__(self, split, seed=0, length=None, seg=SEG):
+        self.split, self.seed, self.length, self.seg = split, seed, length, seg
 
     def __iter__(self):
         info = torch.utils.data.get_worker_info()
         wid = info.id if info else 0
-        m = Mixer(self.split, seed=self.seed * 1000 + wid + (os.getpid() if self.length is None else 0))
+        m = Mixer(self.split, seed=self.seed * 1000 + wid + (os.getpid() if self.length is None else 0), seg=self.seg)
         n = 0
         while self.length is None or n < self.length:
             yield m.sample()
@@ -219,8 +239,8 @@ def collate(batch):
 class ThreadLoader:
     """Mixes in threads (numpy and scipy release the GIL). Worker processes thrash memory on macOS."""
 
-    def __init__(self, split, batch, threads=8, seed=0, prefetch=3):
-        self.split, self.batch, self.seed = split, batch, seed
+    def __init__(self, split, batch, threads=8, seed=0, prefetch=3, seg=SEG):
+        self.split, self.batch, self.seed, self.seg = split, batch, seed, seg
         self.pool = ThreadPoolExecutor(threads)
         self.local = threading.local()
         self.ids = itertools.count()
@@ -229,7 +249,7 @@ class ThreadLoader:
 
     def _sample(self):
         if not hasattr(self.local, "m"):
-            self.local.m = Mixer(self.split, seed=self.seed * 1000 + next(self.ids))
+            self.local.m = Mixer(self.split, seed=self.seed * 1000 + next(self.ids), seg=self.seg)
         return self.local.m.sample()
 
     def _fill(self):

@@ -21,11 +21,13 @@ uv run python prep.py         # speaker index + enrollment pools (runs the C den
 uv run python pretrain_emb.py --steps 3000 --out runs/emb.pt   # speaker ID pretraining, CPU
 OMP_NUM_THREADS=1 uv run python train.py --arch large --batch 32 --steps 20000 \
     --emb-init runs/emb.pt --freeze-emb 3000 --out runs/v4
-uv run python export.py runs/v4/last.pt   # dsp/extract_weights.bin + tests/extract_golden.bin
+OMP_NUM_THREADS=1 uv run python train.py --arch large --init runs/v4/last.pt --seg 16 \
+    --batch 8 --steps 4000 --lr 3e-4 --out runs/v5   # long clips: no drift in long calls
+uv run python export.py runs/v5/last.pt   # dsp/extract_weights.bin + tests/extract_golden.bin
 cd .. && make test e2e
 ```
 
-The shipped weights took about 4 hours on an M4 (0.6 to 1 s per step). Keep the Mac
+The shipped weights took about 4 hours, then 3 hours on 16 s clips, on an M4. Keep the Mac
 awake: sleep stops training. Mixing runs in
 threads: worker processes ran out of memory on a 24 GB Mac.
 

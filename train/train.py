@@ -79,6 +79,8 @@ def main():
     ap.add_argument("--freeze-emb", type=int, default=0, help="steps to keep the embedder fixed")
     ap.add_argument("--eval-every", type=int, default=1000)
     ap.add_argument("--delay", type=int, default=0, help="lookahead hops: the mask lags the input by this much")
+    ap.add_argument("--seg", type=float, default=4.0, help="training segment length in seconds")
+    ap.add_argument("--val-seg", type=float, default=4.0)
     ap.add_argument("--arch", default="v3", choices=["v3", "large"])
     ap.add_argument("--skip-delay", action="store_true", help="feed the output layer the delayed frame, not the newest")
     ap.add_argument("--init", default="", help="start from this checkpoint's weights with a fresh optimizer")
@@ -105,9 +107,9 @@ def main():
         sched.load_state_dict(ck["sched"])
         step = ck["step"]
     val = list(
-        torch.utils.data.DataLoader(MixDataset(args.val_split, seed=1, length=192), batch_size=16, collate_fn=collate, num_workers=0)
+        torch.utils.data.DataLoader(MixDataset(args.val_split, seed=1, length=192, seg=int(args.val_seg * 48000)), batch_size=16, collate_fn=collate, num_workers=0)
     )
-    dl = ThreadLoader(args.train_split, args.batch, threads=args.workers, seed=step + 7)
+    dl = ThreadLoader(args.train_split, args.batch, threads=args.workers, seed=step + 7, seg=int(args.seg * 48000))
     t0, run = time.time(), 0.0
     for batch in dl:
         if step >= args.steps:
