@@ -40,6 +40,8 @@
 #define EXTRACT_HF_LO 107
 #define EXTRACT_FLOOR 0.3f
 #define EXTRACT_RELEASE 0.875f
+#define EXTRACT_KEEP 0.398f
+#define EXTRACT_MINE_HOPS 5
 #define LEVEL_MIN_DB -6.0f
 #define LEVEL_MAX_DB 24.0f
 
@@ -77,7 +79,7 @@ struct processor {
     float slot_gain[PROC_MAX_LOOKAHEAD + 1], slot_far[PROC_MAX_LOOKAHEAD + 1];
     float applied_gain;
     int delay_idx;
-    long last_active, last_near, last_onset, last_voiced;
+    long last_active, last_near, last_onset, last_voiced, last_mine;
     int onset_run, onset_len;
     float pass_now;
     int hang_hops;
@@ -154,7 +156,7 @@ processor_t* processor_create(const proc_params_t* params, const speakers_t* spe
     p->limiter_rel = expf(-1.0f / (0.050f * PROC_RATE));
     p->makeup = db_to_lin(p->p.gain_db);
     p->hang_hops = (int)(p->p.hangover_ms / 1000.0f * PROC_RATE / HOP + 0.5f);
-    p->last_active = p->last_near = p->last_onset = p->last_voiced = -1000000;
+    p->last_active = p->last_near = p->last_onset = p->last_voiced = p->last_mine = -1000000;
     p->author_db = speakers_level_db(speakers);
     p->level_gain = p->p.level ? voice_level_gain(p) : 1.0f;
     p->band_lo = (int)(300.0 * N / PROC_RATE);
@@ -271,12 +273,21 @@ static void process_hop(processor_t* p, float* out) {
         extract_step(p->ext, p->xpow, p->mask);
         // The mask sometimes drops your own voice for a few hops; a floor and a slow release keep words whole.
         // The floor follows the speaker match, so a voice that is not yours still gets the full mask.
-        float floor = EXTRACT_FLOOR * p->pass_now;
+        float you = p->use_speaker ? p->pass_now : 0.0f;
+        float floor = EXTRACT_FLOOR * you;
         for (int k = 0; k < EXTRACT_BINS; k++) {
             float m = p->mask[k], r = p->mask_hold[k] * EXTRACT_RELEASE;
             m = m > r ? m : r;
             p->mask_hold[k] = m;
             p->mask[k] = m > floor ? m : floor;
+        }
+        // Right after a frame verified as you, the mask may shape your spectrum but not drop it below -4 dB overall.
+        double pe = 0, ke = 0;
+        for (int k = 0; k < EXTRACT_BINS; k++) pe += p->power[k], ke += p->mask[k] * p->mask[k] * p->power[k];
+        double want = p->frame - p->last_mine <= EXTRACT_MINE_HOPS ? EXTRACT_KEEP * you * pe : 0.0;
+        if (pe > 0 && ke < want) {
+            float sc = sqrtf((float)(want / (ke + 1e-20)));
+            for (int k = 0; k < EXTRACT_BINS; k++) p->mask[k] = fminf(1.0f, p->mask[k] * sc);
         }
         float hf = 0.0f;
         for (int k = EXTRACT_HF_LO; k < EXTRACT_BINS; k++) hf += p->mask[k];
@@ -388,7 +399,7 @@ static void process_hop(processor_t* p, float* out) {
         if (voiced) p->last_voiced = p->frame;
         p->far_run = far && p->far_gain < 0.5f ? p->far_run + 1 : 0;
         int mine = voiced && s > p->center && (far ? p->far_conf > p->center : match > 0.5f);
-        if (mine) track_level(p, level_db, 1);
+        if (mine) track_level(p, level_db, 1), p->last_mine = p->frame;
         if (voiced && (near || p->far_gain > 0.5f)) p->last_active = p->frame;
         if (p->far_run >= FAR_RUN && p->frame - p->last_active <= (long)(p->p.lookahead_hops + p->hang_hops))
             p->last_active = p->frame - p->p.lookahead_hops - p->hang_hops - 1;

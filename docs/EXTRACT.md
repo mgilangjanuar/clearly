@@ -30,6 +30,10 @@ your voice embedding (128 numbers) ──────────┘
   keeps each bin's gain at −10 dB or more, and lets it fall over about 80 ms. A
   real call replay had 7 such dropouts before and none after. The floor follows
   the speaker match, so a voice that is not yours still gets the full mask.
+- **Guard.** Right after a frame that the speaker check verifies as you, the
+  mask may shape your spectrum, but it may not lower your whole voice by more
+  than 4 dB. A wrong mask then cannot make your volume swing. It still removes
+  another voice's bins inside your speech.
 - **Several allowed voices.** Each one gets its own mask, and Clearly keeps the
   largest gain of all of them.
 - The speaker gate still runs after extraction, on the extracted voice.
@@ -50,15 +54,20 @@ clearly run --no-extract     # extraction off
 
 ## Measured
 
-Raw network, before the floor and release, on LibriSpeech speakers that training
-never saw (one target, 0 to 2 other voices, noise, room):
+Raw network, before the floor, release and guard, on 4 s clips of LibriSpeech
+speakers that training never saw (one target, 0 to 2 other voices, noise, room):
 
 | | kept | ideal mask |
 |---|---|---|
-| your voice | −2.4 dB | −0.1 dB |
-| another voice, overlapping yours | −6.6 dB | −10.3 dB |
-| another voice, talking alone | −13.4 dB | silent |
-| noise | −8.1 dB | −8.8 dB |
+| your voice | −2.7 dB | −0.1 dB |
+| another voice, overlapping yours | −7.2 dB | −10.3 dB |
+| another voice, talking alone | −13.3 dB | silent |
+| noise | −8.4 dB | −8.8 dB |
+
+The network is fine-tuned on 16 s clips with several sentences and pauses.
+Trained on 4 s clips only, its state drifted in a long call: after 40 s it cut
+your own voice by up to 44 dB. On a 60 s call where your voice swung by 10.9 dB
+(10th to 90th percentile of 100 ms frames), it now swings by 6.0 dB.
 
 On two real 60 s calls (web tester, Office preset), the share of speech cut by
 more than 6 dB fell from 4.6% to 2.0% and from 8.3% to 3.2% against the smaller
