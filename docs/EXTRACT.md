@@ -16,8 +16,9 @@ your voice embedding (128 numbers) ──────────┘
   voiced frame of your enrollment recordings (`~/.clearly/voices/<name>.rec/`)
   and makes a 128-number summary of how you sound. You don't need to enroll
   again.
-- **Extractor.** Every 10.7 ms hop, a causal recurrent network (2 GRU layers,
-  conditioned on the embedding) reads the noisy spectrum. It gives a gain for each
+- **Extractor.** Every 10.7 ms hop, a causal recurrent network reads the noisy
+  spectrum of the last 3 hops (2 GRU layers of 384 units, conditioned on the
+  embedding at every layer). It gives a gain for each
   frequency bin below 8 kHz: near 1 where your voice dominates, near 0 where
   another voice or noise dominates. Above 8 kHz, Clearly scales the denoiser
   gain by the mean gain of 5 to 8 kHz.
@@ -25,15 +26,16 @@ your voice embedding (128 numbers) ──────────┘
   scales its input to your voice at about −20 dBFS, so a quiet mic still gets a
   full mask.
 - **Floor and release.** The raw mask sometimes drops your own voice for 30 to
-  300 ms in the middle of a word. Clearly keeps each bin's gain at −10 dB or
-  more, and lets it fall over about 80 ms. A real call replay had 7 such dropouts
-  before and none after.
+  300 ms in the middle of a word. While the speaker check matches you, Clearly
+  keeps each bin's gain at −10 dB or more, and lets it fall over about 80 ms. A
+  real call replay had 7 such dropouts before and none after. The floor follows
+  the speaker match, so a voice that is not yours still gets the full mask.
 - **Several allowed voices.** Each one gets its own mask, and Clearly keeps the
   largest gain of all of them.
 - The speaker gate still runs after extraction, on the extracted voice.
 
-Added latency: none (the network is causal). CPU: about 0.1 ms per hop on an
-M-series Mac.
+Added latency: none (the network is causal). CPU: about 1.3 ms per hop and allowed
+voice on an M4.
 
 ## Use
 
@@ -48,21 +50,21 @@ clearly run --no-extract     # extraction off
 
 ## Measured
 
-Raw network, before the floor and release. On LibriSpeech test speakers that training never saw (one target, 0 to 2 other
-voices, noise, room):
+Raw network, before the floor and release, on LibriSpeech speakers that training
+never saw (one target, 0 to 2 other voices, noise, room):
 
-| | kept |
-|---|---|
-| your voice | −2.3 dB |
-| another voice, overlapping yours | −5.2 dB |
-| another voice, talking alone | −11 dB |
+| | kept | ideal mask |
+|---|---|---|
+| your voice | −2.4 dB | −0.1 dB |
+| another voice, overlapping yours | −6.6 dB | −10.3 dB |
+| another voice, talking alone | −13.4 dB | silent |
+| noise | −8.1 dB | −8.8 dB |
 
-So inside your speech, other voices drop about 3 dB below you. A perfect
-per-bin mask reaches about 10 dB on the same data, so there is room to improve
-with more training. In `make e2e`, with the floor and release, extraction lowers an unenrolled
-male TTS voice talking alone by 10.6 dB, and overlap SDR improves 2.3 dB. The
-speaker gate removes a voice talking alone. A lookalike female TTS voice
-is not separated.
+On two real 60 s calls (web tester, Office preset), the share of speech cut by
+more than 6 dB fell from 4.6% to 2.0% and from 8.3% to 3.2% against the smaller
+network that shipped before. In `make e2e`, overlap SDR improves 2.2 dB. The
+speaker gate removes a voice talking alone. A lookalike female TTS voice is not
+separated.
 
 ## Training
 

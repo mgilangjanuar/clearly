@@ -19,13 +19,14 @@ cd train
 uv sync
 uv run python prep.py         # speaker index + enrollment pools (runs the C denoiser)
 uv run python pretrain_emb.py --steps 3000 --out runs/emb.pt   # speaker ID pretraining, CPU
-OMP_NUM_THREADS=1 uv run python train.py --batch 32 --steps 14000 \
-    --emb-init runs/emb.pt --freeze-emb 3000 --out runs/v3
-uv run python export.py runs/v3/last.pt   # dsp/extract_weights.bin + tests/extract_golden.bin
+OMP_NUM_THREADS=1 uv run python train.py --arch large --batch 32 --steps 20000 \
+    --emb-init runs/emb.pt --freeze-emb 3000 --out runs/v4
+uv run python export.py runs/v4/last.pt   # dsp/extract_weights.bin + tests/extract_golden.bin
 cd .. && make test e2e
 ```
 
-The shipped weights took about 2.5 hours on an M4 (0.5 s per step). Mixing runs in
+The shipped weights took about 4 hours on an M4 (0.6 to 1 s per step). Keep the Mac
+awake: sleep stops training. Mixing runs in
 threads: worker processes ran out of memory on a 24 GB Mac.
 
 `train.py` prints a validation line every 1000 steps:

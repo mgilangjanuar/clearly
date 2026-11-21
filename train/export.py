@@ -23,6 +23,8 @@ def tensors(net):
         out += [g.weight_ih_l0, g.weight_hh_l0, g.bias_ih_l0, g.bias_hh_l0]
     out += [x.out.weight, x.out.bias]
     out += [x.film0.weight, x.film0.bias, x.film1.weight, x.film1.bias]
+    if hasattr(x, "film2"):
+        out += [x.film2.weight, x.film2.bias]
     return out
 
 
@@ -32,15 +34,21 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "dsp" / "extract_weights.bin"))
     ap.add_argument("--golden", default=str(ROOT / "tests" / "extract_golden.bin"))
     args = ap.parse_args()
-    net = Net()
-    net.load_state_dict(torch.load(args.ckpt, map_location="cpu")["net"])
+    ck = torch.load(args.ckpt, map_location="cpu")
+    arch = ck.get("arch", "v3")
+    net = Net(arch=arch)
+    net.load_state_dict(ck["net"])
     net.eval()
     # Round weights to fp16 so the golden vector uses exactly what C loads.
     with torch.no_grad():
         for t in tensors(net):
             t.copy_(t.half().float())
     with open(args.out, "wb") as f:
-        f.write(struct.pack("<II", MAGIC, 1))
+        if arch == "v3":
+            f.write(struct.pack("<II", MAGIC, 1))
+        else:
+            x = net.ext
+            f.write(struct.pack("<IIIIII", MAGIC, 2, x.CTX, x.inp.out_features, x.gru1.hidden_size, 1))
         for t in tensors(net):
             a = t.detach().numpy().astype(np.float16).ravel()
             f.write(struct.pack("<I", a.size))

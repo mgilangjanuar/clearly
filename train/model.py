@@ -36,8 +36,9 @@ class Embedder(nn.Module):
 class Extractor(nn.Module):
     """Noisy log feats [B, T, FEAT_BINS] + embedding [B, EMB] -> mask [B, T, FEAT_BINS] in 0..1."""
 
-    def __init__(self):
+    def __init__(self, delay=0):
         super().__init__()
+        self.delay = delay
         self.inp = nn.Linear(FEAT_BINS, IN_HID)
         self.gru1 = nn.GRU(IN_HID + EMB, HID, batch_first=True)
         self.gru2 = nn.GRU(HID + EMB, HID, batch_first=True)
@@ -55,15 +56,50 @@ class Extractor(nn.Module):
         h1, s1 = self.gru1(torch.cat([h0, ee], -1), s1)
         h1 = h1 * (1 + g1) + b1
         h2, s2 = self.gru2(torch.cat([h1, ee], -1), s2)
+        # The skip carries the frame the mask is for, delay hops back.
+        skip = Fn.pad(h0, (0, 0, self.delay, 0))[:, :T] if self.delay else h0
+        m = torch.sigmoid(self.out(torch.cat([h2, skip], -1)))
+        return m, (s1, s2)
+
+
+class ExtractorL(nn.Module):
+    """Larger extractor: CTX stacked input frames, wider GRUs, FiLM after every layer. Same inputs and output."""
+
+    CTX = 3
+
+    def __init__(self, hid=384, in_hid=256):
+        super().__init__()
+        self.inp = nn.Linear(FEAT_BINS * self.CTX, in_hid)
+        self.gru1 = nn.GRU(in_hid + EMB, hid, batch_first=True)
+        self.gru2 = nn.GRU(hid + EMB, hid, batch_first=True)
+        self.out = nn.Linear(hid + in_hid, FEAT_BINS)
+        self.film0 = nn.Linear(EMB, 2 * in_hid)
+        self.film1 = nn.Linear(EMB, 2 * hid)
+        self.film2 = nn.Linear(EMB, 2 * hid)
+
+    def forward(self, x, e, state=None):
+        T = x.shape[1]
+        xp = Fn.pad(x, (0, 0, self.CTX - 1, 0))
+        x = torch.cat([xp[:, i : i + T] for i in range(self.CTX)], -1)
+        ee = e.unsqueeze(1).expand(-1, T, -1)
+        g0, b0 = self.film0(e).unsqueeze(1).chunk(2, -1)
+        g1, b1 = self.film1(e).unsqueeze(1).chunk(2, -1)
+        g2, b2 = self.film2(e).unsqueeze(1).chunk(2, -1)
+        h0 = torch.tanh(self.inp(x)) * (1 + g0) + b0
+        s1, s2 = (None, None) if state is None else state
+        h1, s1 = self.gru1(torch.cat([h0, ee], -1), s1)
+        h1 = h1 * (1 + g1) + b1
+        h2, s2 = self.gru2(torch.cat([h1, ee], -1), s2)
+        h2 = h2 * (1 + g2) + b2
         m = torch.sigmoid(self.out(torch.cat([h2, h0], -1)))
         return m, (s1, s2)
 
 
 class Net(nn.Module):
-    def __init__(self):
+    def __init__(self, delay=0, arch="v3"):
         super().__init__()
         self.emb = Embedder()
-        self.ext = Extractor()
+        self.ext = ExtractorL() if arch == "large" else Extractor(delay)
 
 
 def count(m):
@@ -71,5 +107,6 @@ def count(m):
 
 
 if __name__ == "__main__":
-    n = Net()
-    print("embedder", count(n.emb), "extractor", count(n.ext), "total", count(n))
+    for a in ("v3", "large"):
+        n = Net(arch=a)
+        print(a, "embedder", count(n.emb), "extractor", count(n.ext), "total", count(n))

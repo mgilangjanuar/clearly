@@ -21,12 +21,17 @@ def spectra(batch, dev):
     return S, I, Nz
 
 
-def forward(net, batch, dev):
+def forward(net, batch, dev, delay=0):
     S, I, Nz = spectra(batch, dev)
     Y = S + I + Nz
     p = Y.abs() ** 2
     e = net.emb(batch["enroll"].to(dev), batch["emask"].to(dev))
     m, _ = net.ext(log_feat(p), e)
+    if delay:
+        # The mask at hop t is for hop t - delay: the network hears `delay` hops past the frame it shapes.
+        T = m.shape[1]
+        m = m[:, delay:]
+        S, I, Nz, Y = (x[:, : T - delay] for x in (S, I, Nz, Y))
     return m, S, I, Nz, Y
 
 
@@ -38,11 +43,11 @@ def loss_fn(m, S, Y):
 
 
 @torch.no_grad()
-def evaluate(net, batches, dev):
+def evaluate(net, batches, dev, delay=0):
     net.eval()
     acc = {"tgt": [0.0, 0.0], "ovl": [0.0, 0.0], "only": [0.0, 0.0], "noise": [0.0, 0.0]}
     for b in batches:
-        m, S, I, Nz, Y = forward(net, b, dev)
+        m, S, I, Nz, Y = forward(net, b, dev, delay)
         s2, i2, n2 = S.abs() ** 2, I.abs() ** 2, Nz.abs() ** 2
         m2 = m**2
         has = b["has_target"].to(dev).bool()
@@ -73,12 +78,18 @@ def main():
     ap.add_argument("--emb-init", default="")
     ap.add_argument("--freeze-emb", type=int, default=0, help="steps to keep the embedder fixed")
     ap.add_argument("--eval-every", type=int, default=1000)
+    ap.add_argument("--delay", type=int, default=0, help="lookahead hops: the mask lags the input by this much")
+    ap.add_argument("--arch", default="v3", choices=["v3", "large"])
+    ap.add_argument("--skip-delay", action="store_true", help="feed the output layer the delayed frame, not the newest")
+    ap.add_argument("--init", default="", help="start from this checkpoint's weights with a fresh optimizer")
     ap.add_argument("--val-split", default="val")
     args = ap.parse_args()
     dev = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    net = Net().to(dev)
+    net = Net(args.delay if args.skip_delay else 0, args.arch).to(dev)
+    if args.init:
+        net.load_state_dict(torch.load(args.init, map_location=dev)["net"])
     if args.emb_init:
         net.emb.load_state_dict(torch.load(args.emb_init, map_location=dev))
     opt = torch.optim.AdamW(
@@ -102,7 +113,7 @@ def main():
         if step >= args.steps:
             break
         net.emb.requires_grad_(step >= args.freeze_emb)
-        m, S, I, Nz, Y = forward(net, batch, dev)
+        m, S, I, Nz, Y = forward(net, batch, dev, args.delay)
         loss = loss_fn(m, S, Y)
         opt.zero_grad()
         loss.backward()
@@ -115,13 +126,14 @@ def main():
             print(f"step {step} loss {run:.4f} {(time.time() - t0) / 100:.2f}s/step", flush=True)
             t0 = time.time()
         if step % args.eval_every == 0 or step == args.steps:
-            r = evaluate(net, val, dev)
+            r = evaluate(net, val, dev, args.delay)
             print(
                 f"VAL step {step}: target {r['tgt']:+.2f} dB, interferer in overlap {r['ovl']:+.1f} dB, "
                 f"interferer alone {r['only']:+.1f} dB, noise {r['noise']:+.1f} dB",
                 flush=True,
             )
-            ck = {"net": net.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(), "step": step, "val": r}
+            ck = {"net": net.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(), "step": step, "val": r,
+                  "delay": args.delay, "arch": args.arch}
             torch.save(ck, out / "last.pt")
 
 
