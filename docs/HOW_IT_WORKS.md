@@ -93,7 +93,10 @@ For each voiced frame, the gap is the primary level minus the frame level.
 5. Clearly holds a far verdict for about 3 s of silence. The next far word then
    does not leak at its first consonant. A near word clears the verdict at
    once.
-6. After 20 s of far speech with no near speech, the primary level falls 1 dB
+6. While that verdict holds, the next utterance starts as far until its
+   smoothed gap says near. A far utterance also closes its own lookahead, so
+   its first sound does not pass.
+7. After 20 s of far speech with no near speech, the primary level falls 1 dB
    for each second of far speech. This recovers when the talker moves back from
    the mic.
 
@@ -103,6 +106,9 @@ passes, and only noise is removed.
 
 ## Limits
 
+- The rule uses the level only. In tests with synthetic voices, a far voice
+  16 dB or more below the nearest voice was cut to the muted level. A voice 12
+  to 16 dB below was lowered only in part. A voice less than 12 dB below passes.
 - A person at the same distance from the mic as you passes.
 - A TV or a speaker that is louder at the mic than you passes.
 - A laptop mic far from you gives only a small level gap between you and other
