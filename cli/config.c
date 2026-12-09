@@ -42,7 +42,7 @@ void config_load(config_t* c) {
     char line[1024];
     while (fgets(line, sizeof(line), f)) {
         trim(line);
-        char* eq = strchr(line, '=');
+        char* eq = strncmp(line, "level.", 6) ? strchr(line, '=') : strrchr(line, '=');
         if (!eq) continue;
         *eq = 0;
         const char* k = line;

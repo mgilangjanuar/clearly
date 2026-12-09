@@ -390,7 +390,8 @@ static void process_hop(processor_t* p, float* out) {
                  level_db >= p->primary_db - p->p.near_db - ONSET_EXTRA_DB;
     p->onset_run = rising ? p->onset_run + 1 : 0;
     if (voiced || !rising) p->onset_len = 0;
-    if (p->onset_run >= ONSET_RUN && p->onset_len < ONSET_MAX) {
+    // While a far verdict holds, only energy at the near level may open early.
+    if (p->onset_run >= ONSET_RUN && p->onset_len < ONSET_MAX && (near || p->far_gain >= 0.5f)) {
         p->last_onset = p->frame;
         p->onset_len++;
         if (near) p->far_gain = p->near_now = 1.0f;
