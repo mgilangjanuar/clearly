@@ -1,5 +1,3 @@
-#include <ctype.h>
-#include <dirent.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
@@ -22,40 +20,36 @@ static volatile sig_atomic_t g_stop = 0;
 static void on_signal(int s) { (void)s; g_stop = 1; }
 
 static void usage(void) {
-    puts("clearly: author-only virtual microphone\n"
+    puts("clearly: virtual microphone that keeps the voice nearest the mic\n"
          "\n"
          "usage:\n"
          "  clearly devices                         list audio inputs\n"
          "  clearly use <id|uid|name> [--channel N] choose the physical mic feeding Clearly (N: 1-based, 0 = mix)\n"
-         "  clearly enroll --name <who> [--add] [--seconds 60] [--input X] [--wav file]\n"
-         "  clearly voices                          list enrolled voices\n"
-         "  clearly allow <name[,name]>|all         voices allowed through (others are rejected)\n"
-         "  clearly forget <name>                   delete a voice\n"
          "  clearly run [options]                   stream into \"" CLEARLY_MIC_NAME "\"\n"
          "  clearly process <in.wav> <out.wav> [options]\n"
-         "  clearly score <file.wav> [--voice a,b] how well a recording matches the allowed voices\n"
+         "  clearly eval <near.wav> <far.wav> [--gap DB] [options]\n"
+         "                                          score a near and a far talker; see `clearly eval --help`\n"
          "  clearly status\n"
-         "  clearly web [--port 3456] [--no-open]  local page to enroll and test voices\n"
+         "  clearly web [--port 3456] [--no-open]  local page to test Clearly live\n"
+         "  clearly forget-voices [--yes]           delete voice profiles left by earlier versions\n"
          "\n"
-         "options (run, process):\n"
+         "options (run, process, eval):\n"
          "  --input X            physical mic for this run (run only)\n"
-         "  --channel N          input channel, 1-based; 0 mixes all\n"
-         "  --voice a,b          override allowed voices\n"
-         "  --no-speaker         voice gate without speaker check\n"
+         "  --channel N          input channel, 1-based; 0 mixes all (run only)\n"
+         "  --near DB            voices this much quieter than the nearest voice count as background\n"
+         "                       (default 12, 0 = off)\n"
          "  --no-gate            noise suppression only, never gate\n"
-         "  --no-extract         turn off voice extraction of the allowed voices (on by default)\n"
+         "  --extract            turn on the near-voice mask (on by default)\n"
+         "  --no-extract         turn off the near-voice mask\n"
          "  --suppress DB        max stationary-noise reduction (default 30)\n"
-         "  --floor DB           attenuation of sound that is not an allowed voice (default 45)\n"
+         "  --floor DB           attenuation of sound that is not the nearest voice (default 45)\n"
          "  --lookahead MS       start passing this early before detected speech (default 53)\n"
          "  --hangover MS        keep passing this long after speech (default 300)\n"
-         "  --strictness X       raise (>0) or lower (<0) the speaker threshold (default 0)\n"
-         "  --hold X             how far below your enrolled match your voice still passes (default 2)\n"
-         "  --near DB            voices this far below your level count as background (default 12, 0 = off)\n"
          "  --voicing X          voicing threshold 0..1 (default 0.5)\n"
          "  --gain DB            output makeup gain (default 0)\n"
-         "  --no-ceiling         don't clamp non-voice sounds louder than your voice\n"
-         "  --no-level           don't bring your voice to a steady meeting level (on by default)\n"
-         "  --quiet              no live meter");
+         "  --no-ceiling         don't clamp non-voice sounds louder than the nearest voice\n"
+         "  --no-level           don't bring the nearest voice to a steady meeting level (on by default)\n"
+         "  --quiet              no live meter (run only)");
 }
 
 typedef struct {
@@ -63,7 +57,6 @@ typedef struct {
     const char* input;
     int channel;
     int channel_set;
-    const char* voice;
     int quiet;
 } run_opts_t;
 
@@ -72,8 +65,6 @@ static int parse_dsp_opt(run_opts_t* o, int argc, char** argv, int* i) {
 #define NEXT() (*i + 1 < argc ? argv[++*i] : (fprintf(stderr, "%s needs a value\n", a), exit(2), ""))
     if (!strcmp(a, "--input")) o->input = NEXT();
     else if (!strcmp(a, "--channel")) { o->channel = atoi(NEXT()); o->channel_set = 1; }
-    else if (!strcmp(a, "--voice")) o->voice = NEXT();
-    else if (!strcmp(a, "--no-speaker")) o->pp.speaker_gate = 0;
     else if (!strcmp(a, "--no-gate")) o->pp.gate = 0;
     else if (!strcmp(a, "--extract")) o->pp.extract = 1;
     else if (!strcmp(a, "--no-extract")) o->pp.extract = 0;
@@ -83,8 +74,6 @@ static int parse_dsp_opt(run_opts_t* o, int argc, char** argv, int* i) {
     else if (!strcmp(a, "--floor")) o->pp.floor_db = (float)atof(NEXT());
     else if (!strcmp(a, "--lookahead")) o->pp.lookahead_hops = (int)lround(atof(NEXT()) / 1000.0 * PROC_RATE / PROC_HOP);
     else if (!strcmp(a, "--hangover")) o->pp.hangover_ms = (float)atof(NEXT());
-    else if (!strcmp(a, "--strictness")) o->pp.threshold_offset = (float)atof(NEXT());
-    else if (!strcmp(a, "--hold")) o->pp.hold = (float)atof(NEXT());
     else if (!strcmp(a, "--near")) o->pp.near_db = (float)atof(NEXT());
     else if (!strcmp(a, "--voicing")) o->pp.voicing_min = (float)atof(NEXT());
     else if (!strcmp(a, "--gain")) o->pp.gain_db = (float)atof(NEXT());
@@ -144,179 +133,19 @@ static int cmd_use(int argc, char** argv) {
 }
 
 
-static int cmd_enroll(int argc, char** argv) {
-    const char* name = NULL;
-    const char* wav = NULL;
-    const char* input = NULL;
-    double seconds = 60;
-    int add = 0;
-    for (int i = 0; i < argc; i++) {
-        if (!strcmp(argv[i], "--name") && i + 1 < argc) name = argv[++i];
-        else if (!strcmp(argv[i], "--add")) add = 1;
-        else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];
-        else if (!strcmp(argv[i], "--input") && i + 1 < argc) input = argv[++i];
-        else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = atof(argv[++i]);
-        else {
-            fprintf(stderr, "unknown option %s\n", argv[i]);
-            return 2;
-        }
-    }
-    if (!name) name = "me";
-    if (!valid_name(name)) {
-        fprintf(stderr, "error: name must be 1-31 chars of letters, digits, - or _\n");
-        return 2;
-    }
-    if (seconds < 15) seconds = 15;
-
-    processor_t* proc = enroll_processor_create();
-    collector_t col;
-    char device_name[256] = "";
-    char err[256];
-
-    if (wav) {
-        float* x;
-        int n;
-        double rate;
-        if (wav_read_mono(wav, &x, &n, &rate, err, sizeof(err)) != 0) {
-            fprintf(stderr, "error: %s\n", err);
-            return 1;
-        }
-        collector_init(&col, (double)n / rate + 2);
-        processor_set_frame_cb(proc, collect_frame, &col);
-        float* y;
-        int yn;
-        process_buffer(proc, x, n, rate, &y, &yn);
-        free(x);
-        free(y);
-        snprintf(device_name, sizeof(device_name), "file:%s", wav);
-    } else {
-        config_t cfg;
-        config_load(&cfg);
-        AudioObjectID in = resolve_input(input, &cfg, err, sizeof(err));
-        if (in == kAudioObjectUnknown) {
-            fprintf(stderr, "error: %s\n", err);
-            return 1;
-        }
-        dev_info_t info;
-        devices_info(in, &info);
-        snprintf(device_name, sizeof(device_name), "%s", info.name);
-        collector_init(&col, seconds + 2);
-        processor_set_frame_cb(proc, collect_frame, &col);
-        engine_cfg_t ec = {.in_dev = in, .channel = cfg.channel >= 1 ? cfg.channel - 1 : -1, .proc = proc};
-        engine_t* eng = engine_start(&ec, err, sizeof(err));
-        if (!eng) {
-            fprintf(stderr, "error: %s\n", err);
-            return 1;
-        }
-        printf("Enrolling \"%s\" from %s for %.0f s. Read this aloud at your normal meeting volume:\n\n%s\n", name,
-               info.name, seconds, enroll_passage(add ? voice_recordings(name) : 0));
-        signal(SIGINT, on_signal);
-        int ticks = (int)(seconds * 10);
-        proc_stats_t* st = processor_stats(proc);
-        for (int t = 0; t < ticks && !g_stop; t++) {
-            usleep(100000);
-            float lvl = atomic_load(&st->in_db);
-            int bars = (int)((lvl + 60) / 3);
-            if (bars < 0) bars = 0;
-            if (bars > 20) bars = 20;
-            printf("\r\033[K  %4.0fs left  level [%-20.*s]  speech captured %.1fs", (ticks - t) / 10.0, bars,
-                   "||||||||||||||||||||", collector_speech_seconds(&col));
-            fflush(stdout);
-        }
-        printf("\n");
-        engine_stop(eng);
-        if (g_stop) {
-            fprintf(stderr, "cancelled\n");
-            return 130;
-        }
-    }
-
-    voice_report_t rep;
-    char path[1400];
-    printf("training voice model on %d frames...\n", col.frames);
-    int recs = 0;
-    int rc = enroll_train_save(&col, name, device_name, add, &rep, &recs, path, sizeof(path), err, sizeof(err));
-    collector_free(&col);
-    processor_destroy(proc);
-    if (rc != 0) {
-        fprintf(stderr, "error: %s\n", err);
-        return 1;
-    }
-    printf("saved %s (%d recording%s)\n  speech %.1f s, your margin %+.2f, impostor margin %+.2f, EER %.1f%%\n", path, recs,
-           recs == 1 ? "" : "s", rep.speech_seconds, rep.user_mean, rep.imp_mean, rep.eer * 100);
-    if (rep.eer > 0.15f) printf("  note: weak separation; re-enroll in a quieter room or speak longer\n");
-    return 0;
-}
-
-static int cmd_voices(void) {
-    speakers_t s;
-    load_speakers(&s, NULL, 1);
-    if (s.n == 0) {
-        puts("no voices enrolled; run `clearly enroll --name me`");
-        return 0;
-    }
-    printf("  %-20s %-8s %-8s %s\n", "voice", "role", "speech", "enrolled on");
-    for (int i = 0; i < s.n; i++)
-        printf("  %-20s %-8s %5.1fs   %s\n", s.voices[i].name, s.allowed[i] ? "allowed" : "rejected",
-               s.voices[i].speech_seconds, s.voices[i].device);
-    free_speakers(&s);
-    return 0;
-}
-
-static int cmd_allow(int argc, char** argv) {
-    if (argc < 1) {
-        fprintf(stderr, "usage: clearly allow <name[,name]>|all\n");
-        return 2;
-    }
-    speakers_t s;
-    load_speakers(&s, argv[0], 0);
-    int any = speakers_any_allowed(&s);
-    free_speakers(&s);
-    if (!any) {
-        fprintf(stderr, "error: none of \"%s\" are enrolled\n", argv[0]);
-        return 1;
-    }
-    config_t cfg;
-    config_load(&cfg);
-    snprintf(cfg.allow, sizeof(cfg.allow), "%s", argv[0]);
-    config_save(&cfg);
-    return cmd_voices();
-}
-
-static int cmd_forget(int argc, char** argv) {
-    if (argc < 1 || !valid_name(argv[0])) {
-        fprintf(stderr, "usage: clearly forget <name>\n");
-        return 2;
-    }
-    if (voice_forget(argv[0]) != 0) {
-        fprintf(stderr, "error: no voice named %s\n", argv[0]);
-        return 1;
-    }
-    printf("deleted %s\n", argv[0]);
-    return 0;
-}
-
-static void print_speaker_summary(const speakers_t* s, const proc_params_t* pp) {
+static void print_mode(const proc_params_t* pp, const processor_t* proc) {
+    const char* mask = processor_extracting(proc) ? "on" : pp->extract ? "off (weights missing)" : "off";
     if (!pp->gate) {
-        puts("mode: noise suppression only (no gate)");
+        printf("mode: noise suppression only (no gate)   mask %s\n", mask);
         return;
     }
-    if (!pp->speaker_gate || !speakers_any_allowed(s)) {
-        puts(s->n == 0 && pp->speaker_gate ? "mode: voice gate (no voices enrolled; run `clearly enroll`)"
-                                           : "mode: voice gate (any speaker)");
-        return;
-    }
-    printf("mode: author gate  allowed:");
-    for (int i = 0; i < s->n; i++)
-        if (s->allowed[i]) printf(" %s", s->voices[i].name);
-    printf("  rejected:");
-    int none = 1;
-    for (int i = 0; i < s->n; i++)
-        if (!s->allowed[i]) {
-            printf(" %s", s->voices[i].name);
-            none = 0;
-        }
-    printf("%s\n", none ? " (synthetic impostors only)" : "");
+    char near[48];
+    if (pp->near_db > 0) snprintf(near, sizeof(near), "%.0f dB below it is background", pp->near_db);
+    else snprintf(near, sizeof(near), "off, every voice passes");
+    char level[64];
+    if (isfinite(pp->start_level_db)) snprintf(level, sizeof(level), "saved level %.1f dBFS", pp->start_level_db);
+    else snprintf(level, sizeof(level), "level learned from the first speech");
+    printf("mode: nearest voice   --near %s   mask %s   %s\n", near, mask, level);
 }
 
 static int cmd_run(int argc, char** argv) {
@@ -336,10 +165,8 @@ static int cmd_run(int argc, char** argv) {
         fprintf(stderr, "error: Clearly driver not loaded. Install it with `sudo make install`.\n");
         return 1;
     }
-    speakers_t spk;
-    load_speakers(&spk, o.voice, 1);
-    print_speaker_summary(&spk, &o.pp);
     int channel = o.channel_set ? o.channel : cfg.channel;
+    int shown = 0;
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 
@@ -347,12 +174,14 @@ static int cmd_run(int argc, char** argv) {
         AudioObjectID in = resolve_input(o.input, &cfg, err, sizeof(err));
         if (in == kAudioObjectUnknown) {
             fprintf(stderr, "error: %s\n", err);
-            free_speakers(&spk);
             return 1;
         }
         dev_info_t info;
         devices_info(in, &info);
-        processor_t* proc = processor_create(&o.pp, &spk);
+        proc_params_t pp = o.pp;
+        level_load(&pp, info.uid);
+        processor_t* proc = processor_create(&pp);
+        if (!shown++) print_mode(&pp, proc);
         engine_cfg_t ec = {.in_dev = in, .channel = channel >= 1 ? channel - 1 : -1, .out_dev = feed, .proc = proc};
         engine_t* eng = engine_start(&ec, err, sizeof(err));
         if (!eng) {
@@ -368,14 +197,19 @@ static int cmd_run(int argc, char** argv) {
         while (!g_stop && !atomic_load(&es->device_changed)) {
             usleep(100000);
             if (o.quiet) continue;
-            printf("\r\033[K in %6.1f dB  out %6.1f dB  snr %5.1f  voice %.2f  match %+6.2f  %s  buf %4.1f ms  drift %+5.0f ppm  xrun %ld",
+            float prim = atomic_load(&st->primary_db);
+            char pl[16];
+            if (isfinite(prim)) snprintf(pl, sizeof(pl), "%6.1f", prim);
+            else snprintf(pl, sizeof(pl), "%6s", "--");
+            printf("\r\033[K in %6.1f dB  out %6.1f dB  snr %5.1f  voice %.2f  near %.2f  primary %s dBFS  %s  buf %4.1f ms  drift %+5.0f ppm  xrun %ld",
                    atomic_load(&st->in_db), atomic_load(&st->out_db), atomic_load(&st->snr_db), atomic_load(&st->voicing),
-                   atomic_load(&st->speaker), atomic_load(&st->gate_open) ? "[OPEN]" : "[ -- ]", atomic_load(&es->fill_ms),
+                   atomic_load(&st->near), pl, atomic_load(&st->gate_open) ? "[OPEN]" : "[ -- ]", atomic_load(&es->fill_ms),
                    atomic_load(&es->drift_ppm), atomic_load(&es->underruns) + atomic_load(&es->overruns));
             fflush(stdout);
         }
         int changed = atomic_load(&es->device_changed);
         engine_stop(eng);
+        level_save(info.uid, processor_primary_db(proc));
         processor_destroy(proc);
         if (!o.quiet) printf("\n");
         if (changed && !g_stop) {
@@ -383,7 +217,6 @@ static int cmd_run(int argc, char** argv) {
             sleep(1);
         }
     }
-    free_speakers(&spk);
     return 0;
 }
 
@@ -408,10 +241,8 @@ static int cmd_process(int argc, char** argv) {
         fprintf(stderr, "error: %s\n", err);
         return 1;
     }
-    speakers_t spk;
-    load_speakers(&spk, o.voice, 1);
-    print_speaker_summary(&spk, &o.pp);
-    processor_t* proc = processor_create(&o.pp, &spk);
+    processor_t* proc = processor_create(&o.pp);
+    print_mode(&o.pp, proc);
     float* y;
     int yn;
     process_buffer(proc, x, n, rate, &y, &yn);
@@ -421,67 +252,229 @@ static int cmd_process(int argc, char** argv) {
     free(x);
     free(y);
     processor_destroy(proc);
-    free_speakers(&spk);
     return rc ? 1 : 0;
 }
 
-static int cmd_score(int argc, char** argv) {
-    if (argc < 1) {
-        fprintf(stderr, "usage: clearly score <file.wav> [--voice a,b]\n");
-        return 2;
-    }
-    const char* allow = NULL;
-    for (int i = 1; i + 1 < argc; i++)
-        if (!strcmp(argv[i], "--voice")) allow = argv[i + 1];
-    char err[256];
+#define EVAL_FRAME (PROC_RATE / 100)
+#define EVAL_ACTIVE_DB 30.0
+#define EVAL_CUT_DB -6.0
+#define EVAL_DROPOUT_FRAMES 3
+
+static void eval_usage(void) {
+    puts("usage: clearly eval <near.wav> <far.wav> [--gap DB] [options]\n"
+         "\n"
+         "Scores how well Clearly keeps a near talker and lowers a far talker.\n"
+         "near.wav: one take of the near talker alone. far.wav: one take of a far talker alone.\n"
+         "The far take is scaled so its active level is --gap dB (default 16) below the near take's.\n"
+         "Scene, with 1 s pauses: near alone, far alone, near again, near and far at the same time\n"
+         "(the far take loops under the near take). The leveler is off, so output and input levels compare.\n"
+         "All tuning options of `clearly process` apply. The saved level of a mic is not used.\n"
+         "\n"
+         "How each number is computed (10 ms frames, output aligned to input by the processor latency):\n"
+         "  active frame      a frame of a take within 30 dB of that take's loudest frame\n"
+         "  active level      mean power of the active frames of a take, in dBFS\n"
+         "  near speech kept  output energy / input energy over the active near frames of both near-alone parts\n"
+         "  near cut > 6 dB   share of those frames where output energy / input energy is below -6 dB\n"
+         "  dropouts          runs of 3 or more back-to-back active near frames that are each cut by more\n"
+         "                    than 6 dB (30 ms or more), counted over both near-alone parts\n"
+         "  far alone         output energy / input energy over the active frames of the far-alone part\n"
+         "  far in overlap    estimate: a second run gets the same scene without the far talker. In each frame\n"
+         "                    of the overlap part, the second run's output is scaled to fit the output\n"
+         "                    (least squares) and taken away. Energy of what is left / energy of the far\n"
+         "                    input. A change to the near voice that is not a plain gain counts as far voice,\n"
+         "                    and far voice that lines up with the near voice is lost, so read it to a few dB.");
+}
+
+static double eval_energy(const float* x, int n) {
+    double s = 0;
+    for (int i = 0; i < n; i++) s += (double)x[i] * x[i];
+    return s;
+}
+
+static double eval_db(double num, double den) { return 10.0 * log10(num / (den + 1e-20) + 1e-12); }
+
+static float* eval_load48(const char* path, int* n_out) {
     float* x;
     int n;
     double rate;
-    if (wav_read_mono(argv[0], &x, &n, &rate, err, sizeof(err)) != 0) {
+    char err[256];
+    if (wav_read_mono(path, &x, &n, &rate, err, sizeof(err)) != 0) {
         fprintf(stderr, "error: %s\n", err);
-        return 1;
+        return NULL;
     }
-    speakers_t spk;
-    load_speakers(&spk, allow, 1);
-    if (!speakers_any_allowed(&spk)) {
-        fprintf(stderr, "error: no allowed voices enrolled\n");
-        return 1;
+    if (rate == PROC_RATE) {
+        *n_out = n;
+        return x;
     }
-    proc_params_t pp;
-    proc_params_default(&pp);
-    pp.gate = 0;
-    pp.speaker_gate = 0;
-    processor_t* proc = processor_create(&pp, NULL);
-    collector_t col;
-    collector_init(&col, (double)n / rate + 2);
-    processor_set_frame_cb(proc, collect_frame, &col);
-    float* y;
-    int yn;
-    process_buffer(proc, x, n, rate, &y, &yn);
-    mfcc_t* m = mfcc_create(PROC_N, PROC_RATE);
-    float* feats = malloc(sizeof(float) * (size_t)(col.frames ? col.frames : 1) * FEAT_DIM);
-    int nf = voice_features(col.spectra, col.voiced, col.f0, col.frames, PROC_BINS, m, feats);
-    double sum = 0;
-    int pos = 0, open = 0;
-    float center = pp.threshold_offset - pp.hold, conf = center;
-    for (int i = 0; i < nf; i++) {
-        float sc = speakers_score(&spk, feats + (size_t)i * FEAT_DIM);
-        if (sc < -50) sc = -50;
-        if (sc > 50) sc = 50;
-        sum += sc;
-        pos += sc > 0;
-        conf += ((sc < -10 ? -10 : sc > 10 ? 10 : sc) - conf) / (i < 47 ? i + 2 : 48);
-        open += conf > center;
+    resampler_t* rs = resampler_create(rate, PROC_RATE, 4096);
+    int cap = (int)((double)n * PROC_RATE / rate) + 2 * resampler_max_out(rs, 4096) + 64;
+    float* y = calloc((size_t)cap, sizeof(float));
+    float zeros[4096] = {0};
+    int total = 0;
+    for (int off = 0; off < n + 4096; off += 4096) {
+        int k = off < n ? (n - off < 4096 ? n - off : 4096) : 4096;
+        const float* src = off < n ? x + off : zeros;
+        total += resampler_process(rs, src, k, y + total, cap - total);
     }
-    printf("%s: %.1f s voiced, mean score %+.2f, frames matching %.0f%%, passing %.0f%%\n", argv[0],
-           nf * (double)PROC_HOP / PROC_RATE, nf ? sum / nf : 0.0, nf ? 100.0 * pos / nf : 0.0, nf ? 100.0 * open / nf : 0.0);
-    mfcc_destroy(m);
-    free(feats);
+    resampler_destroy(rs);
     free(x);
-    free(y);
-    collector_free(&col);
-    processor_destroy(proc);
-    free_speakers(&spk);
+    *n_out = total;
+    return y;
+}
+
+// Marks the frames of a take within EVAL_ACTIVE_DB of its loudest frame; returns their mean power in dBFS.
+static double eval_active(const float* x, int n, unsigned char* act) {
+    int nf = n / EVAL_FRAME;
+    double peak = 0;
+    for (int f = 0; f < nf; f++) {
+        double e = eval_energy(x + f * EVAL_FRAME, EVAL_FRAME);
+        if (e > peak) peak = e;
+    }
+    double thr = peak * pow(10.0, -EVAL_ACTIVE_DB / 10.0), sum = 0;
+    int cnt = 0;
+    for (int f = 0; f < nf; f++) {
+        double e = eval_energy(x + f * EVAL_FRAME, EVAL_FRAME);
+        int a = peak > 0 && e >= thr;
+        if (act) act[f] = (unsigned char)a;
+        if (a) sum += e, cnt++;
+    }
+    return cnt ? 10.0 * log10(sum / ((double)cnt * EVAL_FRAME) + 1e-20) : -INFINITY;
+}
+
+typedef struct {
+    double in_e, out_e;
+    int frames, cut, dropouts;
+} eval_acc_t;
+
+static void eval_part(eval_acc_t* a, const float* x, const float* y, const unsigned char* act, int nf) {
+    int run = 0;
+    for (int f = 0; f <= nf; f++) {
+        int is_cut = 0;
+        if (f < nf && act[f]) {
+            double ie = eval_energy(x + f * EVAL_FRAME, EVAL_FRAME), oe = eval_energy(y + f * EVAL_FRAME, EVAL_FRAME);
+            a->in_e += ie;
+            a->out_e += oe;
+            a->frames++;
+            is_cut = eval_db(oe, ie) < EVAL_CUT_DB;
+            a->cut += is_cut;
+        }
+        if (is_cut) run++;
+        else {
+            a->dropouts += run >= EVAL_DROPOUT_FRAMES;
+            run = 0;
+        }
+    }
+}
+
+// Returns the output of a fresh processor, aligned to x by the processor latency.
+static float* eval_run(const proc_params_t* pp, const float* x, int n, processor_t** keep) {
+    processor_t* p = processor_create(pp);
+    int lat = processor_latency(p);
+    int len = n + lat + 2 * PROC_N;
+    float* in = calloc((size_t)len, sizeof(float));
+    float* out = calloc((size_t)len + PROC_N, sizeof(float));
+    memcpy(in, x, sizeof(float) * (size_t)n);
+    int got = 0;
+    for (int off = 0; off < len; off += PROC_HOP) {
+        int k = len - off < PROC_HOP ? len - off : PROC_HOP;
+        got += processor_process(p, in + off, k, out + got, len + PROC_N - got);
+    }
+    memmove(out, out + lat, sizeof(float) * (size_t)n);
+    free(in);
+    if (keep) *keep = p;
+    else processor_destroy(p);
+    return out;
+}
+
+static int cmd_eval(int argc, char** argv) {
+    for (int i = 0; i < argc; i++)
+        if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) {
+            eval_usage();
+            return 0;
+        }
+    if (argc < 2) {
+        eval_usage();
+        return 2;
+    }
+    run_opts_t o;
+    memset(&o, 0, sizeof(o));
+    proc_params_default(&o.pp);
+    double gap = 16.0;
+    for (int i = 2; i < argc; i++) {
+        if (!strcmp(argv[i], "--gap") && i + 1 < argc) gap = atof(argv[++i]);
+        else if (!parse_dsp_opt(&o, argc, argv, &i)) {
+            fprintf(stderr, "unknown option %s\n", argv[i]);
+            return 2;
+        }
+    }
+    o.pp.level = 0;
+    int nn, nf;
+    float* near = eval_load48(argv[0], &nn);
+    if (!near) return 1;
+    float* far = eval_load48(argv[1], &nf);
+    if (!far) {
+        free(near);
+        return 1;
+    }
+    nn -= nn % EVAL_FRAME;
+    nf -= nf % EVAL_FRAME;
+    unsigned char* nact = calloc((size_t)(nn / EVAL_FRAME + 1), 1);
+    unsigned char* fact = calloc((size_t)(nf / EVAL_FRAME + 1), 1);
+    double near_db = eval_active(near, nn, nact), far_db = eval_active(far, nf, fact);
+    if (!isfinite(near_db) || !isfinite(far_db)) {
+        fprintf(stderr, "error: %s is silent\n", isfinite(near_db) ? argv[1] : argv[0]);
+        free(near), free(far), free(nact), free(fact);
+        return 1;
+    }
+    float g = (float)pow(10.0, (near_db - gap - far_db) / 20.0);
+    for (int i = 0; i < nf; i++) far[i] *= g;
+
+    int pause = PROC_RATE;
+    int a0 = pause, b0 = a0 + nn + pause, c0 = b0 + nf + pause, d0 = c0 + nn + pause, total = d0 + nn + pause;
+    float* scene = calloc((size_t)total, sizeof(float));
+    float* nearpart = calloc((size_t)total, sizeof(float));
+    for (int i = 0; i < nn; i++) {
+        scene[a0 + i] = scene[c0 + i] = nearpart[a0 + i] = nearpart[c0 + i] = nearpart[d0 + i] = near[i];
+        scene[d0 + i] = near[i] + far[i % nf];
+    }
+    for (int i = 0; i < nf; i++) scene[b0 + i] = far[i];
+
+    processor_t* p;
+    float* y = eval_run(&o.pp, scene, total, &p);
+    float* yn = eval_run(&o.pp, nearpart, total, NULL);
+
+    eval_acc_t na = {0}, fa = {0};
+    eval_part(&na, scene + a0, y + a0, nact, nn / EVAL_FRAME);
+    eval_part(&na, scene + c0, y + c0, nact, nn / EVAL_FRAME);
+    eval_part(&fa, scene + b0, y + b0, fact, nf / EVAL_FRAME);
+
+    double res = 0, far_in = 0;
+    for (int f = 0; f < nn / EVAL_FRAME; f++) {
+        const float *a = y + d0 + f * EVAL_FRAME, *b = yn + d0 + f * EVAL_FRAME;
+        double ab = 0, bb = 0;
+        for (int i = 0; i < EVAL_FRAME; i++) ab += (double)a[i] * b[i], bb += (double)b[i] * b[i];
+        double k = bb > 0 ? ab / bb : 0.0;
+        for (int i = 0; i < EVAL_FRAME; i++) {
+            double r = a[i] - k * b[i];
+            res += r * r;
+        }
+    }
+    for (int i = 0; i < nn; i++) far_in += (double)far[i % nf] * far[i % nf];
+
+    printf("near: %s, %.1f s, active level %.1f dBFS\n", argv[0], nn / (double)PROC_RATE, near_db);
+    printf("far:  %s, %.1f s, active level %.1f dBFS (scaled %+.1f dB to a %.1f dB gap)\n", argv[1],
+           nf / (double)PROC_RATE, far_db + 20.0 * log10(g), 20.0 * log10(g), gap);
+    print_mode(&o.pp, p);
+    printf("\n  %-40s %10s\n", "metric", "value");
+    printf("  %-40s %7.1f dB\n", "near speech kept", eval_db(na.out_e, na.in_e));
+    printf("  %-40s %7.1f %%   (%d of %d frames)\n", "near speech frames cut by more than 6 dB",
+           na.frames ? 100.0 * na.cut / na.frames : 0.0, na.cut, na.frames);
+    printf("  %-40s %7d\n", "dropouts of 30 ms or more in near speech", na.dropouts);
+    printf("  %-40s %7.1f dB\n", "far alone", eval_db(fa.out_e, fa.in_e));
+    printf("  %-40s %7.1f dB\n", "far in overlap (estimate)", eval_db(res, far_in));
+
+    processor_destroy(p);
+    free(near), free(far), free(nact), free(fact), free(scene), free(nearpart), free(y), free(yn);
     return 0;
 }
 
@@ -500,8 +493,46 @@ static int cmd_status(void) {
         devices_info(devices_default_input(), &info);
         printf("input:   system default (%s); pin one with `clearly use`\n", info.name);
     }
+    const char* uid = cfg.input_uid;
+    dev_info_t def;
+    if (!uid[0] && devices_info(devices_default_input(), &def) == 0) uid = def.uid;
+    float level = config_level(&cfg, uid);
+    if (isfinite(level)) printf("level:   %.1f dBFS, nearest voice last heard on this mic\n", level);
     printf("config:  %s\n", config_dir());
-    return cmd_voices();
+    if (voices_data_exists())
+        printf("note:    voice profiles of an earlier version are still in %s; Clearly no longer uses them.\n"
+               "         Delete them with `clearly forget-voices`.\n", config_voices_dir());
+    return 0;
+}
+
+static int cmd_forget_voices(int argc, char** argv) {
+    int yes = 0;
+    for (int i = 0; i < argc; i++) {
+        if (!strcmp(argv[i], "--yes") || !strcmp(argv[i], "-y")) yes = 1;
+        else {
+            fprintf(stderr, "usage: clearly forget-voices [--yes]\n");
+            return 2;
+        }
+    }
+    if (!voices_data_exists()) {
+        printf("no saved voice data in %s\n", config_dir());
+        return 0;
+    }
+    if (!yes) {
+        printf("Delete %s and every voice profile in it? This cannot be undone. [y/N] ", config_voices_dir());
+        fflush(stdout);
+        char line[16];
+        if (!fgets(line, sizeof(line), stdin) || (strcasecmp(line, "y\n") && strcasecmp(line, "yes\n"))) {
+            puts("nothing deleted");
+            return 1;
+        }
+    }
+    if (voices_data_delete() != 0) {
+        fprintf(stderr, "error: could not delete everything in %s\n", config_voices_dir());
+        return 1;
+    }
+    printf("deleted %s\n", config_voices_dir());
+    return 0;
 }
 
 static int cmd_web(int argc, char** argv) {
@@ -533,14 +564,11 @@ int main(int argc, char** argv) {
     char** sub_argv = argv + 2;
     if (!strcmp(cmd, "devices")) return cmd_devices();
     if (!strcmp(cmd, "use")) return cmd_use(sub_argc, sub_argv);
-    if (!strcmp(cmd, "enroll")) return cmd_enroll(sub_argc, sub_argv);
-    if (!strcmp(cmd, "voices")) return cmd_voices();
-    if (!strcmp(cmd, "allow")) return cmd_allow(sub_argc, sub_argv);
-    if (!strcmp(cmd, "forget")) return cmd_forget(sub_argc, sub_argv);
     if (!strcmp(cmd, "run")) return cmd_run(sub_argc, sub_argv);
     if (!strcmp(cmd, "process")) return cmd_process(sub_argc, sub_argv);
     if (!strcmp(cmd, "status")) return cmd_status();
-    if (!strcmp(cmd, "score")) return cmd_score(sub_argc, sub_argv);
+    if (!strcmp(cmd, "eval")) return cmd_eval(sub_argc, sub_argv);
+    if (!strcmp(cmd, "forget-voices")) return cmd_forget_voices(sub_argc, sub_argv);
     if (!strcmp(cmd, "web")) return cmd_web(sub_argc, sub_argv);
     fprintf(stderr, "unknown command %s\n\n", cmd);
     usage();
