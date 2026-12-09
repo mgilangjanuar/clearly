@@ -5,7 +5,6 @@
 #include <string.h>
 
 #include "biquad.h"
-#include "extract.h"
 #include "features.h"
 #include "fft.h"
 
@@ -58,11 +57,6 @@
 #define TRK_FORGET 30
 #define FAR_FORGET 280
 #define FAR_RUN 4
-#define EXTRACT_HF_LO 107
-#define EXTRACT_FLOOR 0.3f
-#define EXTRACT_RELEASE 0.875f
-#define EXTRACT_KEEP 0.398f
-#define EXTRACT_MINE_HOPS 5
 #define LEVEL_MIN_DB -6.0f
 #define LEVEL_MAX_DB 24.0f
 
@@ -94,7 +88,7 @@ struct processor {
     float slot_gain[PROC_MAX_LOOKAHEAD + 1], slot_far[PROC_MAX_LOOKAHEAD + 1];
     float applied_gain;
     int delay_idx;
-    long last_active, last_near, last_onset, last_voiced, last_mine, last_far, last_far_long;
+    long last_active, last_near, last_onset, last_voiced, last_far, last_far_long;
     int onset_run, onset_len;
     int hang_hops;
     float gate_gain, gate_floor, att_coef, rel_coef;
@@ -107,9 +101,6 @@ struct processor {
     float gmin;
     int band_lo, band_hi, wide_hi;
 
-    extractor_t* ext;
-    float mask[EXTRACT_BINS], mask_hold[EXTRACT_BINS], xpow[EXTRACT_BINS], xgain[BINS];
-    float dre[N], dim[N], dola[N], det[HOP];
 
     proc_frame_cb cb;
     void* cb_ctx;
@@ -133,7 +124,6 @@ void proc_params_default(proc_params_t* p) {
     p->ceiling = 1;
     p->limiter = 1;
     p->level = 1;
-    p->extract = 0;
 }
 
 static float db_to_lin(float db) { return powf(10.0f, db / 20.0f); }
@@ -196,7 +186,7 @@ processor_t* processor_create(const proc_params_t* params) {
     p->limiter_rel = expf(-1.0f / (0.050f * PROC_RATE));
     p->makeup = db_to_lin(p->p.gain_db);
     p->hang_hops = (int)(p->p.hangover_ms / 1000.0f * PROC_RATE / HOP + 0.5f);
-    p->last_active = p->last_near = p->last_onset = p->last_voiced = p->last_mine = p->last_far = p->last_far_long = -1000000;
+    p->last_active = p->last_near = p->last_onset = p->last_voiced = p->last_far = p->last_far_long = -1000000;
     p->have_level = isfinite(p->p.start_level_db);
     p->primary_db = p->level_ref = p->have_level ? p->p.start_level_db : LEVEL_DEFAULT_DB;
     p->near_now = 1.0f;
@@ -208,14 +198,12 @@ processor_t* processor_create(const proc_params_t* params) {
     for (int i = 0; i <= PROC_MAX_LOOKAHEAD; i++) p->slot_gain[i] = p->slot_far[i] = 1.0f;
     p->far_gain = 1.0f;
     p->applied_gain = 1.0f;
-    if (p->p.extract) p->ext = extract_create();
     return p;
 }
 
 void processor_destroy(processor_t* p) {
     if (!p) return;
     fft_destroy(p->fft);
-    extract_destroy(p->ext);
     voicing_destroy(p->voicing);
     free(p);
 }
@@ -224,8 +212,6 @@ void processor_set_frame_cb(processor_t* p, proc_frame_cb cb, void* ctx) {
     p->cb = cb;
     p->cb_ctx = ctx;
 }
-
-int processor_extracting(const processor_t* p) { return p->ext != NULL; }
 
 float processor_primary_db(const processor_t* p) { return p->have_level ? p->primary_db : NAN; }
 
@@ -301,62 +287,12 @@ static void process_hop(processor_t* p, float* out) {
         p->clean[k] = p->gain[k] * p->gain[k] * p->power[k];
         p->s2prev[k] = p->clean[k];
     }
-    // Detection keeps the Wiener signal; the extractor's mask only shapes the output audio.
-    if (p->ext) {
-        // The extractor was trained on voices at -35 to -15 dBFS; a quiet mic gets a weak mask.
-        float lg = voice_level_gain(p), lg2 = lg * lg;
-        for (int k = 0; k < EXTRACT_BINS; k++) p->xpow[k] = p->power[k] * lg2;
-        extract_step(p->ext, p->xpow, p->mask);
-        // The mask sometimes drops the near voice for a few hops; a floor and a slow release keep words whole.
-        // The floor follows the near decision, so a far voice still gets the full mask.
-        float you = p->near_now;
-        float floor = EXTRACT_FLOOR * you;
-        for (int k = 0; k < EXTRACT_BINS; k++) {
-            float m = p->mask[k], r = p->mask_hold[k] * EXTRACT_RELEASE;
-            m = m > r ? m : r;
-            p->mask_hold[k] = m;
-            p->mask[k] = m > floor ? m : floor;
-        }
-        // Right after a near voiced frame, the mask may shape the spectrum but not drop it below -4 dB overall.
-        double pe = 0, ke = 0;
-        for (int k = 0; k < EXTRACT_BINS; k++) pe += p->power[k], ke += p->mask[k] * p->mask[k] * p->power[k];
-        double want = p->frame - p->last_mine <= EXTRACT_MINE_HOPS ? EXTRACT_KEEP * you * pe : 0.0;
-        if (pe > 0 && ke < want) {
-            float sc = sqrtf((float)(want / (ke + 1e-20)));
-            for (int k = 0; k < EXTRACT_BINS; k++) p->mask[k] = fminf(1.0f, p->mask[k] * sc);
-        }
-        float hf = 0.0f;
-        for (int k = EXTRACT_HF_LO; k < EXTRACT_BINS; k++) hf += p->mask[k];
-        hf /= (float)(EXTRACT_BINS - EXTRACT_HF_LO);
-        for (int k = 0; k < BINS; k++) {
-            float gk = k < EXTRACT_BINS ? p->mask[k] : p->gain[k] * hf;
-            p->xgain[k] = gk > p->gmin ? gk : p->gmin;
-        }
-        memcpy(p->dre, p->re, sizeof(p->dre));
-        memcpy(p->dim, p->im, sizeof(p->dim));
-        for (int k = 0; k < BINS; k++) {
-            float gk = p->gain[k];
-            p->dre[k] *= gk;
-            p->dim[k] *= gk;
-            if (k > 0 && k < N / 2) {
-                p->dre[N - k] *= gk;
-                p->dim[N - k] *= gk;
-            }
-        }
-        fft_inverse(p->fft, p->dre, p->dim);
-        for (int i = 0; i < N; i++) p->dola[i] += p->dre[i] * p->win[i];
-        memcpy(p->det, p->dola, sizeof(p->det));
-        memmove(p->dola, p->dola + HOP, sizeof(float) * (N - HOP));
-        memset(p->dola + N - HOP, 0, sizeof(float) * HOP);
-    }
-
     double e = 0;
     for (int k = 0; k < BINS; k++) e += (k == 0 || k == BINS - 1) ? p->clean[k] : 2.0 * p->clean[k];
     float level_db = 10.0f * log10f((float)(e / ((double)N * N * 0.5)) + 1e-12f);
 
-    const float* out_gain = p->ext ? p->xgain : p->gain;
     for (int k = 0; k < BINS; k++) {
-        float gk = out_gain[k];
+        float gk = p->gain[k];
         p->re[k] *= gk;
         p->im[k] *= gk;
         if (k > 0 && k < N / 2) {
@@ -372,7 +308,7 @@ static void process_hop(processor_t* p, float* out) {
     memmove(p->ola, p->ola + HOP, sizeof(float) * (N - HOP));
     memset(p->ola + N - HOP, 0, sizeof(float) * HOP);
 
-    float voicing = voicing_push(p->voicing, p->ext ? p->det : slot, HOP);
+    float voicing = voicing_push(p->voicing, slot, HOP);
     float f0 = voicing_f0(p->voicing);
     // Voicing lags the spectral frame by a hop, and noise onsets fake one-frame pitch; require a run.
     float s2 = snr_db < p->prev_snr ? snr_db : p->prev_snr;
@@ -464,7 +400,6 @@ static void process_hop(processor_t* p, float* out) {
         p->last_voiced = p->frame;
         p->near_now = far ? p->far_gain : 1.0f;
         if (!far) {
-            p->last_mine = p->frame;
             if (p->trk != TRK_MAYBE) p->last_near = p->frame;
             if (p->trk == TRK_NONE) p->near_run++;
             if (p->trk == TRK_NONE && p->maybe_total > 0) p->maybe_total -= p->maybe_total > 1 ? 2 : 1;

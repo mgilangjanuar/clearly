@@ -20,7 +20,6 @@ typedef struct {
 
 extern NSString* const kPrefRunning;
 extern NSString* const kPrefAdvanced;
-extern NSString* const kPrefExtract;
 
 void prefs_register(void);
 int prefs_tuning_count(void);

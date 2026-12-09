@@ -8,8 +8,8 @@ further from the mic. There is no setup step, and Clearly stores no voice
 recordings.
 
 Everything is hand-written in C against Apple system frameworks. No third-party
-code: the HAL driver, FFT, resampler, denoiser, pitch tracker and the neural
-mask runtime are all from scratch. How it works:
+code: the HAL driver, FFT, resampler, denoiser and pitch tracker are all from
+scratch. How it works:
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). Design and roadmap: [PLAN.md](PLAN.md).
 
 Clearly works best with a headset or a mic within 30 cm of your mouth. A person
@@ -95,21 +95,19 @@ plays back raw against processed audio, all without the meeting app. See
 | `--gain DB` | 0 | extra output gain on top of the leveler |
 | `--no-gate` | | noise suppression only, never hold back sound |
 | `--no-ceiling` | | do not lower loud non-speech sounds |
-| `--extract` | | turn on the near mask (off by default), see [docs/EXTRACT.md](docs/EXTRACT.md) |
 | `--no-level` | | keep your mic's own level. By default your voice reaches the meeting at about −20 dBFS |
 
 ## Layout
 
 ```
 driver/   AudioServerPlugIn (C): "Clearly Microphone" + hidden "Clearly Feed"
-dsp/      FFT, resampler, denoiser, voicing/F0, near mask, processor
+dsp/      FFT, resampler, denoiser, voicing/F0, processor
 cli/      device handling, real-time engine, WAV IO, config, commands, web UI server
 cli/web/  the web page (embedded into the binary at build time)
 app/      menu bar app (Objective-C, AppKit) around the same engine
 shared/   UIDs shared by driver and CLI
 tests/    unit tests and the TTS end-to-end test
-docs/     how it works, driver, voice extraction, web UI, menu bar app
-train/    offline training for the near mask (Python, not shipped)
+docs/     how it works, driver, web UI, menu bar app
 site/     static homepage (GitHub Pages)
 packaging/homebrew/  Homebrew formula for the tap
 ```

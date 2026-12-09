@@ -28,7 +28,6 @@ typedef struct {
     int ceiling;
     int limiter;
     int level;
-    int extract;
 } proc_params_t;
 
 typedef struct {
@@ -65,7 +64,6 @@ void processor_set_frame_cb(processor_t* p, proc_frame_cb cb, void* ctx);
 // Real-time safe. Returns samples written to out (at most n + PROC_HOP).
 int processor_process(processor_t* p, const float* in, int n, float* out, int max_out);
 int processor_latency(const processor_t* p);
-int processor_extracting(const processor_t* p);
 // Tracked speaking level of the nearest talker in dBFS; NAN until speech was heard.
 // Not for use while another thread processes; read stats.primary_db there.
 float processor_primary_db(const processor_t* p);

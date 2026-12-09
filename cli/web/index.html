@@ -78,7 +78,6 @@ canvas { width: 100%; height: 120px; display: block; border: 1px solid var(--lin
 .seg.full button { flex: 1; }
 .note { font-size: 13px; color: var(--muted); margin: 6px 0 0; line-height: 1.5; }
 .check + .note { margin-left: 24px; }
-.check[hidden], .check[hidden] + .note { display: none; }
 details.adv > summary { cursor: pointer; font-weight: 500; list-style: none; display: flex; align-items: center; gap: 6px; }
 details.adv > summary::-webkit-details-marker { display: none; }
 details.adv > summary::before { content: "›"; display: inline-block; width: 12px; color: var(--muted); transition: transform .15s; }
@@ -151,10 +150,6 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
           <h3>Where are you?</h3>
           <div class="seg full" id="placeSeg" role="group" aria-label="Place"></div>
           <p class="note" id="placeHelp"></p>
-        </div>
-        <div>
-          <label class="check"><input type="checkbox" id="extractOn"> Lower other voices that talk over the nearest voice</label>
-          <p class="note">A small neural network keeps the nearest voice while it speaks. It lowers an overlapping voice but does not remove it fully. Turn it off if quiet speech gets cut.</p>
         </div>
         <details class="adv" id="advanced">
           <summary>Advanced settings</summary>
@@ -421,7 +416,7 @@ function fmtTune(t, v) { return (t.sign && v >= 0 ? "+" : "") + Number(v).toFixe
 function saveTune() {
   const k = {};
   tune.tunings.forEach((t, i) => (k[t.key] = tuneVals[i]));
-  try { localStorage.setItem(TUNE_STORE, JSON.stringify({ k, x: $("extractOn").checked, open: $("advanced").open })); } catch (e) {}
+  try { localStorage.setItem(TUNE_STORE, JSON.stringify({ k, open: $("advanced").open })); } catch (e) {}
 }
 function restoreTune() {
   let s = null;
@@ -431,7 +426,6 @@ function restoreTune() {
     const v = Number(s.k[t.key]);
     if (Object.prototype.hasOwnProperty.call(s.k, t.key) && Number.isFinite(v)) tuneVals[i] = Math.max(t.min, Math.min(t.max, v));
   });
-  if (typeof s.x === "boolean") $("extractOn").checked = s.x;
   if (s.open === true) $("advanced").open = true;
 }
 function renderTune() {
@@ -468,16 +462,13 @@ async function loadTune() {
       g.append(l, r, o, n);
     });
   });
-  $("extractOn").checked = tune.extract;
   restoreTune();
-  if (!tune.extract_ready) { $("extractOn").checked = false; $("extractOn").closest("label").hidden = true; }
-  $("extractOn").onchange = saveTune;
   $("advanced").ontoggle = saveTune;
-  $("tuneReset").onclick = () => { tuneVals = tune.presets[0].values.slice(); $("extractOn").checked = tune.extract; renderTune(); saveTune(); };
+  $("tuneReset").onclick = () => { tuneVals = tune.presets[0].values.slice(); renderTune(); saveTune(); };
   renderTune();
 }
 function tuneParams() {
-  const q = { extract: tune.extract_ready && $("extractOn").checked ? 1 : 0 };
+  const q = {};
   if (tune) tune.tunings.forEach((t, i) => (q[t.key] = tuneVals[i]));
   return q;
 }

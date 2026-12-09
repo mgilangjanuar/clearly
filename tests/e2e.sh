@@ -25,7 +25,6 @@ tts Daniel cohost "$COHOST_TEXT"
 tts Fred stranger "$STRANGER_TEXT"
 tts Kathy stranger2 "$STRANGER2_TEXT"
 
-make build/extract_weights.h >/dev/null
 cc -O2 -std=c11 -Wall -Wextra -Wno-unused-parameter -Ibuild -o build/test_e2e tests/test_e2e.c cli/wav.c \
-    dsp/fft.c dsp/resampler.c dsp/features.c dsp/processor.c dsp/extract.c -lm
+    dsp/fft.c dsp/resampler.c dsp/features.c dsp/processor.c -lm
 ./build/test_e2e "$OUT/near_a.wav" "$OUT/near_b.wav" "$OUT/cohost.wav" "$OUT/stranger.wav" "$OUT/stranger2.wav" "$OUT"

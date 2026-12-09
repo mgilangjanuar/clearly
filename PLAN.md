@@ -40,22 +40,19 @@ CoreFoundation) are linked.
   2. STFT (N=1024, hop 512, sqrt-Hann WOLA) with a radix-2 FFT
   3. Noise PSD by minimum statistics; decision-directed Wiener gain with a floor
      (`--suppress`). This removes stationary noise such as fans, hum and room tone.
-  4. Near mask: a causal recurrent network gives a gain for each bin below
-     8 kHz. It keeps near speech and lowers far speech. `--extract` turns it
-     on. It is off by default until the trained weights are measured. See `docs/EXTRACT.md`.
-  5. Voicing: normalised cross-correlation pitch strength on the denoised signal,
+  4. Voicing: normalised cross-correlation pitch strength on the denoised signal,
      band-limited and decimated
-  6. Primary level: a quantile tracker holds the speaking level of the nearest
+  5. Primary level: a quantile tracker holds the speaking level of the nearest
      talker near the 80th percentile of near voiced frames. Clearly saves it for
      each input device in `~/.clearly/config`.
-  7. Near/far rule: a voiced frame more than `--near` dB (12) below the primary
+  6. Near/far rule: a voiced frame more than `--near` dB (12) below the primary
      level starts a far utterance. See `docs/HOW_IT_WORKS.md`.
-  8. Gate: open for voiced near frames, with lookahead and hangover. Floor
+  7. Gate: open for voiced near frames, with lookahead and hangover. Floor
      `--floor` dB when closed. Far speech gets a smooth pass level under 0.5.
-  9. Loud-noise ceiling: unvoiced frames louder than the primary level are
+  8. Loud-noise ceiling: unvoiced frames louder than the primary level are
      lowered. This catches slams and clatter that land during speech.
-  10. Leveler to about −20 dBFS, from the primary level
-  11. Peak limiter
+  9. Leveler to about −20 dBFS, from the primary level
+  10. Peak limiter
 
 ## CLI
 
@@ -111,8 +108,7 @@ The near-talker change and its open phases are in
   user speaks.
 - Noise that overlaps the near speech is reduced only when it is stationary or
   louder than the near voice.
-- A far voice that overlaps the near speech: the near mask lowers it. Its
-  numbers are not measured yet. See `docs/EXTRACT.md`.
+- A far voice that overlaps the near speech passes with it. Nothing lowers it.
 - Next steps: a set of real recordings to measure each change, then distance
   cues from room sound (phase 2 of the near-talker plan).
 - Rate is fixed at 48 kHz on the virtual side. Inputs at other rates are resampled.

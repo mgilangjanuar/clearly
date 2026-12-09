@@ -17,7 +17,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../dsp/extract.h"
 #include "../dsp/resampler.h"
 #include "../shared/clearly_ids.h"
 #include "common.h"
@@ -308,8 +307,7 @@ static void api_tuning(int fd) {
     sb_t b = {0};
     proc_params_t def;
     proc_params_default(&def);
-    sb_printf(&b, "{\"extract\":%s,\"extract_ready\":%s,\"tunings\":[", def.extract ? "true" : "false",
-              EXTRACT_TRAINED ? "true" : "false");
+    sb_printf(&b, "{\"tunings\":[");
     for (int i = 0; i < TUNING_COUNT; i++) {
         const tuning_def_t* t = &kTunings[i];
         sb_printf(&b, "%s{\"key\":", i ? "," : "");
@@ -451,7 +449,6 @@ static void api_start(int fd, const req_t* r) {
     for (int i = 0; i < TUNING_COUNT; i++)
         if (query_get(r->query, kTunings[i].key, v, sizeof(v))) tv[i] = (float)atof(v);
     tuning_apply(tv, &pp);
-    if (query_get(r->query, "extract", v, sizeof(v))) pp.extract = EXTRACT_TRAINED && !strcmp(v, "1");
     clips_reset();
     C.cap = CLIP_SECONDS * PROC_RATE;
     C.in = calloc((size_t)C.cap, sizeof(float));

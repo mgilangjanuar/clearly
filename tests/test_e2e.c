@@ -137,12 +137,11 @@ static void mix_noise(mix_t* m) {
     for (int i = 0; i < m->n; i++) m->x[i] += 0.002f * frand();
 }
 
-static float* run(const float* x, int n, int* extracting) {
+static float* run(const float* x, int n) {
     proc_params_t pp;
     proc_params_default(&pp);
     pp.level = 0;
     processor_t* p = processor_create(&pp);
-    if (extracting) *extracting = processor_extracting(p);
     int lat = processor_latency(p);
     int len = n + lat + 2 * PROC_N;
     float* in = calloc((size_t)len, sizeof(float));
@@ -162,7 +161,7 @@ static float* run(const float* x, int n, int* extracting) {
 }
 
 static int run_case(const char* title, const mix_t* m, const char* out_path) {
-    float* y = run(m->x, m->n, NULL);
+    float* y = run(m->x, m->n);
     if (out_path) wav_write_mono16(out_path, y, m->n, RATE);
     printf("\n%s\n", title);
     printf("  %-40s %10s   %s\n", "segment", "kept", "verdict");
@@ -179,32 +178,6 @@ static int run_case(const char* title, const mix_t* m, const char* out_path) {
     }
     free(y);
     return fails;
-}
-
-// Information only: the near mask on overlapped speech. It never fails the run.
-static void run_extract(const clip_t* near, const clip_t* other, double rel_db, const char* out_path) {
-    int n = near->n < other->n ? near->n : other->n, ext = 0;
-    float g = (float)pow(10.0, rel_db / 20.0);
-    float* o = malloc(sizeof(float) * (size_t)n);
-    float* mix = malloc(sizeof(float) * (size_t)n);
-    for (int i = 0; i < n; i++) o[i] = g * other->x[i], mix[i] = near->x[i] + o[i];
-    float* ym = run(mix, n, &ext);
-    if (!ext) {
-        printf("  overlap, other talker %+.0f dB: skipped, mask off\n", rel_db);
-    } else {
-        float* ya = run(near->x, n, NULL);
-        float* yo = run(o, n, NULL);
-        if (out_path) wav_write_mono16(out_path, ym, n, RATE);
-        double err = 0;
-        for (int i = 0; i < n; i++) err += (double)(ym[i] - near->x[i]) * (ym[i] - near->x[i]);
-        printf("  overlap, other talker %+.0f dB: near alone %5.1f dB, other alone %6.1f dB, overlap SDR gain %+5.1f dB (info)\n",
-               rel_db, kept_db(ya, near->x, n), kept_db(yo, o, n), 10 * log10(energy(o, n) / (err + 1e-20)));
-        free(ya);
-        free(yo);
-    }
-    free(o);
-    free(mix);
-    free(ym);
 }
 
 int main(int argc, char** argv) {
@@ -256,9 +229,6 @@ int main(int argc, char** argv) {
     snprintf(path, sizeof(path), "%s/out_cohost.wav", outdir);
     fails += run_case("case 2: two near talkers at the same level", &b, path);
 
-    printf("\ncase 3: near mask on overlapped speech (information only)\n");
-    snprintf(path, sizeof(path), "%s/out_overlap.wav", outdir);
-    run_extract(&near_a, &stranger, -6, path);
 
     printf("\n%s (%d failure%s); listen: %s/mix_*.wav vs out_*.wav\n", fails ? "FAILED" : "PASSED", fails,
            fails == 1 ? "" : "s", outdir);

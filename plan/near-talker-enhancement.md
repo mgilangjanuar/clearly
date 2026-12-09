@@ -1,7 +1,9 @@
 # Near-talker enhancement: replace the enrolled voice with the voice nearest the mic
 
-Status: implemented: phases 1 and 4; phase 3 code in place, trained weights pending
-measurement; phase 0 real recordings and phase 2 not done. Date: 2026-12-09.
+Status: implemented: phases 1 and 4. Phase 3 (the mask network) was built, then
+removed with its training code: its weights were not trained and it lowered the
+near voice. Phase 0 real recordings and phase 2 are not done. The as-built rule
+is in `docs/HOW_IT_WORKS.md`. Date: 2026-12-09.
 
 ## 1. Summary
 

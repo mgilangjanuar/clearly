@@ -15,8 +15,6 @@ pick channel → resample to 48 kHz (also absorbs clock drift)
 clean-up: 80 Hz high-pass → FFT (1024 points, hop 10.7 ms) → remove steady
           noise (fan, hum, room tone)
    ▼
-near mask: a gain for each frequency bin that keeps near speech, see EXTRACT.md
-   ▼
 is it speech?  pitch strength ≥ 0.5, SNR ≥ 5 dB, 3 frames in a row. A word's
                opening consonant ("ch", "s", "t") opens early: 3 frames of
                energy 12 dB over the noise, not louder than the primary
@@ -111,6 +109,7 @@ passes, and only noise is removed.
 
 ## Limits
 
+- A far voice that talks at the same time as the near voice passes with it.
 - The rule uses the level only. A voice 18 dB or more below the nearest voice
   is cut from its first sound. A voice 12 to 18 dB below passes for about its
   first 0.5 s of speech, then it is cut. A voice less than 12 dB below passes.

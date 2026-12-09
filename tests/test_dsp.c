@@ -4,14 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../dsp/extract.h"
 #include "../dsp/fft.h"
 #include "../dsp/processor.h"
 #include "../dsp/resampler.h"
 
 #define RATE PROC_RATE
 #define HOP PROC_HOP
-#define GOLDEN_MAGIC 0x474E4C43u
 
 static int failures = 0;
 #define CHECK(cond, ...)                         \
@@ -123,7 +121,6 @@ static void test_wola_identity(void) {
     pp.ceiling = 0;
     pp.limiter = 0;
     pp.level = 0;
-    pp.extract = 0;
     pp.hpf_hz = 0;
     pp.lookahead_hops = 2;
     processor_t* p = processor_create(&pp);
@@ -247,41 +244,6 @@ static void test_level(void) {
     processor_destroy(p);
     free(x);
     free(y);
-}
-
-static void test_extract_golden(void) {
-    puts("voice extractor");
-    extractor_t* x = extract_create();
-    FILE* f = fopen("tests/extract_golden.bin", "rb");
-    uint32_t hdr[3] = {0, 0, 0};
-    int has_magic = f && fread(hdr, sizeof(hdr), 1, f) == 1 && hdr[0] == GOLDEN_MAGIC;
-    if (!x || !has_magic) {
-        printf("  skipped mask golden test: %s%s%s\n", x ? "" : "weights are not version 3",
-               !x && !has_magic ? "; " : "", has_magic ? "" : f ? "golden file has no magic" : "golden file missing");
-        if (f) fclose(f);
-        extract_destroy(x);
-        return;
-    }
-    int t = (int)hdr[1], bins = (int)hdr[2];
-    CHECK(bins >= EXTRACT_BINS, "golden vector has %d bins", bins);
-    float* noisy = malloc(sizeof(float) * (size_t)t * bins);
-    float* mask_ref = malloc(sizeof(float) * (size_t)t * EXTRACT_BINS);
-    int ok = bins >= EXTRACT_BINS && fread(noisy, sizeof(float), (size_t)t * bins, f) == (size_t)t * bins &&
-             fread(mask_ref, sizeof(float), (size_t)t * EXTRACT_BINS, f) == (size_t)t * EXTRACT_BINS;
-    fclose(f);
-    CHECK(ok, "golden vector readable (%d frames)", t);
-    if (ok) {
-        float dm = 0, mask[EXTRACT_BINS];
-        for (int i = 0; i < t; i++) {
-            extract_step(x, noisy + (size_t)i * bins, mask);
-            for (int k = 0; k < EXTRACT_BINS; k++)
-                dm = fmaxf(dm, fabsf(mask[k] - mask_ref[(size_t)i * EXTRACT_BINS + k]));
-        }
-        CHECK(dm < 1e-4f, "mask matches PyTorch (max err %.2g)", dm);
-    }
-    free(noisy);
-    free(mask_ref);
-    extract_destroy(x);
 }
 
 // Synthetic talker: harmonic complex near f0 with vibrato, about 4.5 syllables/s, utterances split by 0.35 s pauses.
@@ -409,7 +371,6 @@ static float primary_at(const scene_t* s, double t) { return s->primary[sec(t) /
 static void tracker_params(proc_params_t* pp) {
     proc_params_default(pp);
     pp->level = 0;
-    pp->extract = 0;
 }
 
 #define NEAR_DB -26.0
@@ -622,7 +583,6 @@ int main(void) {
     test_denoise();
     test_gate();
     test_level();
-    test_extract_golden();
     test_synthetic_voice_is_detected_as_voiced();
     test_first_second_of_speech_passes_with_unknown_level();
     test_far_voice_after_near_voice_is_cut();

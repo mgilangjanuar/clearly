@@ -2,10 +2,7 @@
 
 #include <math.h>
 
-#include "../dsp/extract.h"
-
 NSString* const kPrefRunning = @"running";
-NSString* const kPrefExtract = @"nearMask";
 NSString* const kPrefAdvanced = @"showAdvanced";
 
 static tuning_t kTuning[TUNING_COUNT];
@@ -73,7 +70,7 @@ void prefs_register(void) {
     load();
     proc_params_t def;
     proc_params_default(&def);
-    NSMutableDictionary* d = [@{kPrefRunning : @YES, kPrefExtract : @(def.extract != 0), kPrefAdvanced : @NO} mutableCopy];
+    NSMutableDictionary* d = [@{kPrefRunning : @YES, kPrefAdvanced : @NO} mutableCopy];
     for (int i = 0; i < TUNING_COUNT; i++) d[kTuning[i].key] = @(prefs_tuning_default(i));
     [NSUserDefaults.standardUserDefaults registerDefaults:d];
 }
@@ -86,7 +83,6 @@ proc_params_t prefs_params(void) {
     float v[TUNING_COUNT];
     for (int i = 0; i < TUNING_COUNT; i++) v[i] = pref(i);
     tuning_apply(v, &p);
-    p.extract = EXTRACT_TRAINED && [NSUserDefaults.standardUserDefaults boolForKey:kPrefExtract];
     return p;
 }
 
@@ -94,6 +90,5 @@ NSArray<NSString*>* prefs_cli_args(void) {
     NSMutableArray* a = [NSMutableArray array];
     for (int i = 0; i < TUNING_COUNT; i++)
         [a addObjectsFromArray:@[ prefs_tuning(i)->flag, [NSString stringWithFormat:@"%g", pref(i)] ]];
-    [a addObject:EXTRACT_TRAINED && [NSUserDefaults.standardUserDefaults boolForKey:kPrefExtract] ? @"--extract" : @"--no-extract"];
     return a;
 }

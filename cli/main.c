@@ -39,8 +39,6 @@ static void usage(void) {
          "  --near DB            voices this much quieter than the nearest voice count as background\n"
          "                       (default 12, 0 = off)\n"
          "  --no-gate            noise suppression only, never gate\n"
-         "  --extract            turn on the near-voice mask (off by default)\n"
-         "  --no-extract         turn off the near-voice mask\n"
          "  --suppress DB        max stationary-noise reduction (default 30)\n"
          "  --floor DB           attenuation of sound that is not the nearest voice (default 45)\n"
          "  --lookahead MS       start passing this early before detected speech (default 53)\n"
@@ -66,8 +64,6 @@ static int parse_dsp_opt(run_opts_t* o, int argc, char** argv, int* i) {
     if (!strcmp(a, "--input")) o->input = NEXT();
     else if (!strcmp(a, "--channel")) { o->channel = atoi(NEXT()); o->channel_set = 1; }
     else if (!strcmp(a, "--no-gate")) o->pp.gate = 0;
-    else if (!strcmp(a, "--extract")) o->pp.extract = 1;
-    else if (!strcmp(a, "--no-extract")) o->pp.extract = 0;
     else if (!strcmp(a, "--no-ceiling")) o->pp.ceiling = 0;
     else if (!strcmp(a, "--no-level")) o->pp.level = 0;
     else if (!strcmp(a, "--suppress")) o->pp.suppress_db = (float)atof(NEXT());
@@ -133,10 +129,9 @@ static int cmd_use(int argc, char** argv) {
 }
 
 
-static void print_mode(const proc_params_t* pp, const processor_t* proc) {
-    const char* mask = processor_extracting(proc) ? "on" : pp->extract ? "off (weights missing)" : "off";
+static void print_mode(const proc_params_t* pp) {
     if (!pp->gate) {
-        printf("mode: noise suppression only (no gate)   mask %s\n", mask);
+        printf("mode: noise suppression only (no gate)\n");
         return;
     }
     char near[48];
@@ -145,7 +140,7 @@ static void print_mode(const proc_params_t* pp, const processor_t* proc) {
     char level[64];
     if (isfinite(pp->start_level_db)) snprintf(level, sizeof(level), "saved level %.1f dBFS", pp->start_level_db);
     else snprintf(level, sizeof(level), "level learned from the first speech");
-    printf("mode: nearest voice   --near %s   mask %s   %s\n", near, mask, level);
+    printf("mode: nearest voice   --near %s   %s\n", near, level);
 }
 
 static int cmd_run(int argc, char** argv) {
@@ -181,7 +176,7 @@ static int cmd_run(int argc, char** argv) {
         proc_params_t pp = o.pp;
         level_load(&pp, info.uid);
         processor_t* proc = processor_create(&pp);
-        if (!shown++) print_mode(&pp, proc);
+        if (!shown++) print_mode(&pp);
         engine_cfg_t ec = {.in_dev = in, .channel = channel >= 1 ? channel - 1 : -1, .out_dev = feed, .proc = proc};
         engine_t* eng = engine_start(&ec, err, sizeof(err));
         if (!eng) {
@@ -242,7 +237,7 @@ static int cmd_process(int argc, char** argv) {
         return 1;
     }
     processor_t* proc = processor_create(&o.pp);
-    print_mode(&o.pp, proc);
+    print_mode(&o.pp);
     float* y;
     int yn;
     process_buffer(proc, x, n, rate, &y, &yn);
@@ -464,7 +459,7 @@ static int cmd_eval(int argc, char** argv) {
     printf("near: %s, %.1f s, active level %.1f dBFS\n", argv[0], nn / (double)PROC_RATE, near_db);
     printf("far:  %s, %.1f s, active level %.1f dBFS (scaled %+.1f dB to a %.1f dB gap)\n", argv[1],
            nf / (double)PROC_RATE, far_db + 20.0 * log10(g), 20.0 * log10(g), gap);
-    print_mode(&o.pp, p);
+    print_mode(&o.pp);
     printf("\n  %-40s %10s\n", "metric", "value");
     printf("  %-40s %7.1f dB\n", "near speech kept", eval_db(na.out_e, na.in_e));
     printf("  %-40s %7.1f %%   (%d of %d frames)\n", "near speech frames cut by more than 6 dB",

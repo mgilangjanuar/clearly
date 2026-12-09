@@ -1,7 +1,6 @@
 #import "settings.h"
 
 #import "prefs.h"
-#include "../dsp/extract.h"
 
 static const CGFloat kWidth = 520;
 static const CGFloat kInset = 24;
@@ -50,7 +49,6 @@ static NSBox* separator(void) {
     NSMutableArray<NSTextField*>* _values;
     NSSegmentedControl* _presets;
     NSTextField* _presetHelp;
-    NSButton* _extract;
     NSButton* _disclosure;
     NSStackView* _advanced;
     NSStackView* _root;
@@ -87,23 +85,6 @@ static NSBox* separator(void) {
     s.orientation = NSUserInterfaceLayoutOrientationVertical;
     s.alignment = NSLayoutAttributeLeading;
     s.spacing = 8;
-    return s;
-}
-
-- (NSView*)extractionSection {
-    _extract = [NSButton checkboxWithTitle:@"Lower far voices that talk over the nearest voice"
-                                    target:self
-                                    action:@selector(toggledExtract:)];
-    NSTextField* help = wrapping(@"A small neural network keeps the voice nearest the mic while it speaks. "
-                                 @"It lowers an overlapping voice but does not remove it fully. Turn it off if "
-                                 @"quiet speech from the nearest voice gets cut.",
-                                 kWidth - 2 * kInset - 20);
-    NSStackView* indented = [NSStackView stackViewWithViews:@[ help ]];
-    indented.edgeInsets = NSEdgeInsetsMake(0, 20, 0, 0);
-    NSStackView* s = [NSStackView stackViewWithViews:@[ _extract, indented ]];
-    s.orientation = NSUserInterfaceLayoutOrientationVertical;
-    s.alignment = NSLayoutAttributeLeading;
-    s.spacing = 4;
     return s;
 }
 
@@ -179,10 +160,8 @@ static NSBox* separator(void) {
     [footer addView:reset inGravity:NSStackViewGravityTrailing];
     [footer.widthAnchor constraintEqualToConstant:kWidth - 2 * kInset].active = YES;
 
-    NSView* extraction = [self extractionSection];
-    extraction.hidden = !EXTRACT_TRAINED;
     _root = [NSStackView stackViewWithViews:@[
-        [self environmentSection], separator(), extraction, separator(), disclosureRow, _advanced, footer
+        [self environmentSection], separator(), disclosureRow, _advanced, footer
     ]];
     _root.orientation = NSUserInterfaceLayoutOrientationVertical;
     _root.alignment = NSLayoutAttributeLeading;
@@ -218,8 +197,6 @@ static NSBox* separator(void) {
         _sliders[i].floatValue = v;
         _values[i].stringValue = [NSString stringWithFormat:t->format, v];
     }
-    BOOL ext = [NSUserDefaults.standardUserDefaults boolForKey:kPrefExtract];
-    _extract.state = ext ? NSControlStateValueOn : NSControlStateValueOff;
     int p = prefs_current_preset();
     if (p >= 0) {
         _presets.selectedSegment = p;
@@ -233,11 +210,6 @@ static NSBox* separator(void) {
 - (void)pickedPreset:(NSSegmentedControl*)c {
     prefs_apply_preset((int)c.selectedSegment);
     [self refreshValues];
-    [self changed];
-}
-
-- (void)toggledExtract:(NSButton*)b {
-    [NSUserDefaults.standardUserDefaults setBool:b.state == NSControlStateValueOn forKey:kPrefExtract];
     [self changed];
 }
 
@@ -264,7 +236,6 @@ static NSBox* separator(void) {
 
 - (void)reset:(id)sender {
     prefs_apply_preset(0);
-    [NSUserDefaults.standardUserDefaults removeObjectForKey:kPrefExtract];
     [self refreshValues];
     [self changed];
 }
