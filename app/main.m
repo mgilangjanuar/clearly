@@ -1,4 +1,4 @@
-// Clearly menu bar app: runs the same engine as `clearly run` in-process, plus mic, voice and tuning controls.
+// Clearly menu bar app: runs the same engine as `clearly run` in-process, plus mic and tuning controls.
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 #import <ServiceManagement/ServiceManagement.h>
@@ -7,7 +7,6 @@
 #include <unistd.h>
 
 #import "core.h"
-#import "enroll.h"
 #import "graph.h"
 #import "prefs.h"
 #import "settings.h"
@@ -41,11 +40,10 @@ typedef NS_ENUM(NSInteger, RunState) {
     NSDate* _lastTry;
     engine_t* _eng;
     processor_t* _proc;
-    speakers_t _spk;
-    BOOL _spkLoaded;
+    char _inUID[256];
+    float _shownDb;
     AudioObjectID _inDev;
     AudioObjectID _feedDev;
-    EnrollWindowController* _enroll;
     SettingsWindowController* _settings;
     NSTask* _web;
     NSString* _webURL;
@@ -78,11 +76,15 @@ typedef NS_ENUM(NSInteger, RunState) {
 - (void)stopEngine {
     if (_eng) engine_stop(_eng);
     _eng = NULL;
-    if (_proc) processor_destroy(_proc);
+    if (_proc) {
+        level_save(_inUID, processor_primary_db(_proc));
+        processor_destroy(_proc);
+    }
     _proc = NULL;
-    if (_spkLoaded) free_speakers(&_spk);
-    _spkLoaded = NO;
+    _inUID[0] = 0;
     _inDev = _feedDev = kAudioObjectUnknown;
+    _shownDb = NAN;
+    _graph.primaryDb = NAN;
 }
 
 - (void)startEngine {
@@ -119,10 +121,17 @@ typedef NS_ENUM(NSInteger, RunState) {
         [self setState:RunError];
         return;
     }
-    load_speakers(&_spk, NULL, 0);
-    _spkLoaded = YES;
+    dev_info_t info;
+    devices_info(in, &info);
     proc_params_t pp = prefs_params();
-    _proc = processor_create(&pp, &_spk);
+    level_load(&pp, info.uid);
+    _proc = processor_create(&pp);
+    if (!_proc) {
+        _error = @"Could not create the audio processor";
+        [self setState:RunError];
+        return;
+    }
+    snprintf(_inUID, sizeof(_inUID), "%s", info.uid);
     engine_cfg_t ec = {.in_dev = in, .channel = cfg.channel >= 1 ? cfg.channel - 1 : -1, .out_dev = feed, .proc = _proc};
     _eng = engine_start(&ec, err, sizeof(err));
     if (!_eng) {
@@ -131,13 +140,11 @@ typedef NS_ENUM(NSInteger, RunState) {
         [self setState:RunError];
         return;
     }
-    dev_info_t info;
-    devices_info(in, &info);
     _inputName = [NSString stringWithUTF8String:info.name];
     _inDev = in;
     _feedDev = feed;
     _graph.gateEnabled = pp.gate;
-    _graph.speakerCheck = pp.gate && pp.speaker_gate && speakers_any_allowed(&_spk);
+    _graph.nearCheck = pp.gate && pp.near_db > 0;
     [self setState:RunOn];
 }
 
@@ -178,11 +185,17 @@ typedef NS_ENUM(NSInteger, RunState) {
             return;
         }
         proc_stats_t* st = processor_stats(_proc);
-        s = (graph_sample_t){atomic_load(&st->in_db), atomic_load(&st->out_db), atomic_load(&st->speaker),
+        s = (graph_sample_t){atomic_load(&st->in_db), atomic_load(&st->out_db), atomic_load(&st->near),
                              (unsigned char)atomic_load(&st->gate_open), (unsigned char)atomic_load(&st->voiced), 1};
         if (s.open != _lastOpen) {
             _lastOpen = s.open;
             [self refreshStatus];
+        }
+        float db = roundf(atomic_load(&st->primary_db));
+        if (!(db == _shownDb || (isnan(db) && isnan(_shownDb)))) {
+            _shownDb = db;
+            _graph.primaryDb = db;
+            if (_menuOpen) _graph.needsDisplay = YES;
         }
     } else if ([self wantRunning] && (_state == RunNoDriver || _state == RunError) && -_lastTry.timeIntervalSinceNow > RETRY_SECONDS) {
         [self startEngine];
@@ -233,7 +246,7 @@ typedef NS_ENUM(NSInteger, RunState) {
                 dot = NSColor.systemGreenColor;
             } else if (_lastOpen) {
                 symbol = @"waveform.circle.fill";
-                title = _graph.speakerCheck ? @"Passing your voice" : @"Passing voice";
+                title = _graph.nearCheck ? @"Passing the nearest voice" : @"Passing voice";
                 dot = NSColor.systemGreenColor;
             } else {
                 title = @"Listening, muted";
@@ -300,9 +313,6 @@ static NSMenuItem* header(NSString* title) {
     NSMenuItem* mic = item(@"Microphone", nil, nil);
     mic.submenu = [self microphoneMenu];
     [_menu addItem:mic];
-    NSMenuItem* voices = item(@"Voices", nil, nil);
-    voices.submenu = [self voicesMenu];
-    [_menu addItem:voices];
     NSMenuItem* settings = item(@"Settings…", @selector(openSettings:), self);
     settings.keyEquivalent = @",";
     [_menu addItem:settings];
@@ -312,9 +322,9 @@ static NSMenuItem* header(NSString* title) {
     NSMenu* tm = [[NSMenu alloc] init];
     [tm addItem:item(@"Open Web Tester…", @selector(openWeb:), self)];
     [tm addItem:item(@"Clean Up an Audio File…", @selector(processFile:), self)];
-    [tm addItem:item(@"Score a Recording Against Voices…", @selector(scoreFile:), self)];
     [tm addItem:NSMenuItem.separatorItem];
     [tm addItem:item(@"Show Clearly Folder", @selector(openFolder:), self)];
+    if (voices_data_exists()) [tm addItem:item(@"Delete Saved Voice Data…", @selector(deleteVoiceData:), self)];
     [tm addItem:item(_state == RunNoDriver ? @"Install Driver…" : @"Reinstall Driver…", @selector(installDriver:), self)];
     tools.submenu = tm;
     [_menu addItem:tools];
@@ -380,39 +390,6 @@ static NSMenuItem* header(NSString* title) {
     return m;
 }
 
-- (NSMenu*)voicesMenu {
-    NSMenu* m = [[NSMenu alloc] init];
-    m.autoenablesItems = NO;
-    speakers_t s;
-    load_speakers(&s, NULL, 0);
-    if (s.n == 0) {
-        NSMenuItem* none = item(@"No voices enrolled", nil, nil);
-        none.enabled = NO;
-        [m addItem:none];
-    } else {
-        [m addItem:header(@"Checked voices pass, others are blocked")];
-        NSMenu* forget = [[NSMenu alloc] init];
-        for (int i = 0; i < s.n; i++) {
-            NSString* name = [NSString stringWithUTF8String:s.voices[i].name];
-            NSMenuItem* it = item(name, @selector(toggleVoice:), self);
-            it.representedObject = name;
-            it.state = s.allowed[i] ? NSControlStateValueOn : NSControlStateValueOff;
-            it.toolTip = [NSString stringWithFormat:@"%.0f s of speech, enrolled on %@", s.voices[i].speech_seconds, U(s.voices[i].device)];
-            [m addItem:it];
-            NSMenuItem* f = item(name, @selector(forgetVoice:), self);
-            f.representedObject = name;
-            [forget addItem:f];
-        }
-        [m addItem:NSMenuItem.separatorItem];
-        NSMenuItem* fi = item(@"Delete Voice", nil, nil);
-        fi.submenu = forget;
-        [m addItem:fi];
-    }
-    free_speakers(&s);
-    [m addItem:item(@"Enroll a Voice…", @selector(openEnroll:), self)];
-    return m;
-}
-
 #pragma mark Actions
 
 - (void)togglePower:(id)sender {
@@ -447,61 +424,6 @@ static NSMenuItem* header(NSString* title) {
     [self startEngine];
 }
 
-- (void)saveAllowed:(NSArray<NSString*>*)names {
-    config_t cfg;
-    config_load(&cfg);
-    snprintf(cfg.allow, sizeof(cfg.allow), "%s", [names componentsJoinedByString:@","].UTF8String);
-    config_save(&cfg);
-}
-
-- (void)toggleVoice:(NSMenuItem*)sender {
-    speakers_t s;
-    load_speakers(&s, NULL, 0);
-    NSMutableArray* allowed = [NSMutableArray array];
-    for (int i = 0; i < s.n; i++) {
-        NSString* name = [NSString stringWithUTF8String:s.voices[i].name];
-        BOOL on = s.allowed[i];
-        if ([name isEqualToString:sender.representedObject]) on = !on;
-        if (on) [allowed addObject:name];
-    }
-    free_speakers(&s);
-    if (!allowed.count) {
-        [self alert:@"At least one voice must stay allowed" info:@"Allow or enroll another voice before removing this one."];
-        return;
-    }
-    [self saveAllowed:allowed];
-    [self startEngine];
-}
-
-- (void)forgetVoice:(NSMenuItem*)sender {
-    NSString* name = sender.representedObject;
-    NSAlert* a = [[NSAlert alloc] init];
-    a.messageText = [NSString stringWithFormat:@"Delete the voice \"%@\"?", name];
-    a.informativeText = @"Its profile and recordings are removed. You can enroll it again later.";
-    [a addButtonWithTitle:@"Delete"];
-    [a addButtonWithTitle:@"Cancel"];
-    a.buttons[0].hasDestructiveAction = YES;
-    [NSApp activateIgnoringOtherApps:YES];
-    if ([a runModal] != NSAlertFirstButtonReturn) return;
-    voice_forget(name.UTF8String);
-    config_t cfg;
-    config_load(&cfg);
-    if (cfg.allow[0]) {
-        NSMutableArray* keep = [NSMutableArray array];
-        for (NSString* n in [[NSString stringWithUTF8String:cfg.allow] componentsSeparatedByString:@","])
-            if (n.length && [n caseInsensitiveCompare:name] != NSOrderedSame) [keep addObject:n];
-        [self saveAllowed:keep];
-    }
-    [self startEngine];
-}
-
-- (void)openEnroll:(id)sender {
-    __weak Controller* weak = self;
-    if (!_enroll) _enroll = [[EnrollWindowController alloc] initWithSaved:^(NSString* name) { [weak startEngine]; }];
-    else [_enroll resetForm];
-    [self present:_enroll.window];
-}
-
 - (void)openSettings:(id)sender {
     __weak Controller* weak = self;
     if (!_settings) _settings = [[SettingsWindowController alloc] initWithChange:^{ [weak startEngine]; }];
@@ -519,6 +441,22 @@ static NSMenuItem* header(NSString* title) {
 
 - (void)openFolder:(id)sender {
     [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:config_dir()]]];
+}
+
+- (void)deleteVoiceData:(id)sender {
+    NSString* dir = U(config_voices_dir());
+    NSAlert* a = [[NSAlert alloc] init];
+    a.messageText = @"Delete saved voice data?";
+    a.informativeText = [NSString stringWithFormat:@"Earlier versions of Clearly saved voice profiles and recordings in %@. "
+                                                   @"Clearly no longer uses them. You cannot undo this.",
+                                                   dir.stringByAbbreviatingWithTildeInPath];
+    [a addButtonWithTitle:@"Delete"];
+    [a addButtonWithTitle:@"Cancel"];
+    a.buttons[0].hasDestructiveAction = YES;
+    [NSApp activateIgnoringOtherApps:YES];
+    if ([a runModal] != NSAlertFirstButtonReturn) return;
+    if (voices_data_delete() != 0 || voices_data_exists())
+        [self alert:@"Could not delete all saved voice data" info:[NSString stringWithFormat:@"Remove %@ in Finder.", dir.stringByAbbreviatingWithTildeInPath]];
 }
 
 - (void)toggleLogin:(id)sender {
@@ -630,17 +568,6 @@ static NSMenuItem* header(NSString* title) {
     [self runCLI:args done:^(int status, NSString* output) {
         if (status == 0) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ out ]];
         else [self alert:@"Could not process the file" info:output];
-    }];
-}
-
-- (void)scoreFile:(id)sender {
-    NSOpenPanel* open = [NSOpenPanel openPanel];
-    open.allowedContentTypes = @[ UTTypeWAV ];
-    open.message = @"Choose a WAV recording to compare with the allowed voices";
-    [NSApp activateIgnoringOtherApps:YES];
-    if ([open runModal] != NSModalResponseOK) return;
-    [self runCLI:@[ @"score", open.URL.path ] done:^(int status, NSString* output) {
-        [self alert:status == 0 ? @"Voice match" : @"Could not score the file" info:output];
     }];
 }
 

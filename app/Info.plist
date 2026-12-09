@@ -25,7 +25,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Clearly listens to your microphone to remove noise and other voices before passing it to Clearly Microphone.</string>
+	<string>Clearly listens to your microphone to remove noise and lower background voices before passing it to Clearly Microphone.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

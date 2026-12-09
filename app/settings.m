@@ -14,10 +14,10 @@ typedef struct {
 } section_t;
 
 static const section_t kSections[] = {
-    {@"Your voice", {0, 1, 2}, 3},
-    {@"Noise", {3, 4, 7}, 3},
-    {@"Timing", {5, 6}, 2},
-    {@"Output", {8}, 1},
+    {@"Background voices", {0}, 1},
+    {@"Noise", {1, 2, 5}, 3},
+    {@"Timing", {3, 4}, 2},
+    {@"Output", {6}, 1},
 };
 
 static NSTextField* label(NSString* s, CGFloat size, NSFontWeight weight, NSColor* color) {
@@ -90,12 +90,12 @@ static NSBox* separator(void) {
 }
 
 - (NSView*)extractionSection {
-    _extract = [NSButton checkboxWithTitle:@"Remove other voices that talk over you"
+    _extract = [NSButton checkboxWithTitle:@"Lower far voices that talk over the nearest voice"
                                     target:self
                                     action:@selector(toggledExtract:)];
-    NSTextField* help = wrapping(@"A small neural network keeps only your allowed voices while you speak. "
+    NSTextField* help = wrapping(@"A small neural network keeps the voice nearest the mic while it speaks. "
                                  @"It lowers an overlapping voice but does not remove it fully. Turn it off if "
-                                 @"your quiet speech gets cut.",
+                                 @"quiet speech from the nearest voice gets cut.",
                                  kWidth - 2 * kInset - 20);
     NSStackView* indented = [NSStackView stackViewWithViews:@[ help ]];
     indented.edgeInsets = NSEdgeInsetsMake(0, 20, 0, 0);

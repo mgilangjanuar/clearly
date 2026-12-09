@@ -2,8 +2,6 @@
 
 #include <math.h>
 
-#include "../cli/tuning.h"
-
 NSString* const kPrefRunning = @"running";
 NSString* const kPrefExtract = @"extract";
 NSString* const kPrefAdvanced = @"showAdvanced";

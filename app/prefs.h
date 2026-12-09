@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 
 #import "core.h"
+#include "../cli/tuning.h"
 
 typedef struct {
     NSString* key;
@@ -14,7 +15,7 @@ typedef struct {
 typedef struct {
     NSString* name;
     NSString* help;
-    float values[9];
+    float values[TUNING_COUNT];
 } preset_t;
 
 extern NSString* const kPrefRunning;

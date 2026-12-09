@@ -2,7 +2,6 @@
 
 #define GRAPH_N 600
 #define DB_MIN -70.0f
-#define MATCH_RANGE 4.0f
 
 @implementation GraphView {
     graph_sample_t _h[GRAPH_N];
@@ -14,13 +13,14 @@
         _title = @"";
         _subtitle = @"";
         _dotColor = NSColor.tertiaryLabelColor;
+        _primaryDb = NAN;
         [self clear];
     }
     return self;
 }
 
 - (void)clear {
-    for (int i = 0; i < GRAPH_N; i++) _h[i] = (graph_sample_t){DB_MIN, DB_MIN, 0, 0, 0, 0};
+    for (int i = 0; i < GRAPH_N; i++) _h[i] = (graph_sample_t){DB_MIN, DB_MIN, 1, 0, 0, 0};
     _w = 0;
     self.needsDisplay = YES;
 }
@@ -42,6 +42,22 @@ static CGFloat db_y(float db, NSRect r) {
 
 - (void)drawText:(NSString*)s at:(NSPoint)p size:(CGFloat)size weight:(NSFontWeight)w color:(NSColor*)c {
     [s drawAtPoint:p withAttributes:@{NSFontAttributeName : [NSFont systemFontOfSize:size weight:w], NSForegroundColorAttributeName : c}];
+}
+
+- (void)drawStatusLine:(NSRect)r {
+    NSFont* font = [NSFont systemFontOfSize:11];
+    CGFloat right = 0;
+    if (isfinite(self.primaryDb)) {
+        NSString* level = [NSString stringWithFormat:@"Nearest voice %.0f dBFS", self.primaryDb];
+        NSDictionary* a = @{NSFontAttributeName : font, NSForegroundColorAttributeName : NSColor.secondaryLabelColor};
+        CGFloat lw = [level sizeWithAttributes:a].width;
+        [level drawAtPoint:NSMakePoint(NSMaxX(r) - lw, NSMinY(r)) withAttributes:a];
+        right = lw + 10;
+    }
+    NSMutableParagraphStyle* ps = [[NSMutableParagraphStyle alloc] init];
+    ps.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    NSDictionary* a = @{NSFontAttributeName : font, NSForegroundColorAttributeName : NSColor.secondaryLabelColor, NSParagraphStyleAttributeName : ps};
+    [self.subtitle drawInRect:NSMakeRect(NSMinX(r), NSMinY(r), NSWidth(r) - right, NSHeight(r)) withAttributes:a];
 }
 
 - (void)drawLevels:(NSRect)r {
@@ -76,11 +92,11 @@ static CGFloat db_y(float db, NSRect r) {
     [out stroke];
 }
 
-- (void)drawMatch:(NSRect)r {
+- (void)drawNear:(NSRect)r {
     [[NSColor.labelColor colorWithAlphaComponent:0.05] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:r xRadius:5 yRadius:5] fill];
-    if (!self.speakerCheck) {
-        NSString* s = self.gateEnabled ? @"No allowed voice enrolled: any voice passes" : @"Gate off: noise suppression only";
+    if (!self.nearCheck) {
+        NSString* s = self.gateEnabled ? @"Background distance is 0: every voice passes" : @"Gate off: noise suppression only";
         NSDictionary* a = @{NSFontAttributeName : [NSFont systemFontOfSize:10], NSForegroundColorAttributeName : NSColor.tertiaryLabelColor};
         NSSize sz = [s sizeWithAttributes:a];
         [s drawAtPoint:NSMakePoint(NSMidX(r) - sz.width / 2, NSMidY(r) - sz.height / 2) withAttributes:a];
@@ -99,11 +115,11 @@ static CGFloat db_y(float db, NSRect r) {
     for (int i = 0; i < GRAPH_N; i++) {
         graph_sample_t s = [self at:i];
         if (!s.active || !s.voiced) continue;
-        float m = s.match;
-        if (m > MATCH_RANGE) m = MATCH_RANGE;
-        if (m < -MATCH_RANGE) m = -MATCH_RANGE;
-        CGFloat h = m / MATCH_RANGE * half;
-        [(m > 0 ? NSColor.systemGreenColor : NSColor.systemRedColor) setFill];
+        float m = s.near * 2.0f - 1.0f;
+        if (m > 1) m = 1;
+        if (m < -1) m = -1;
+        CGFloat h = m * half;
+        [(s.near >= 0.5f ? NSColor.systemGreenColor : NSColor.systemRedColor) setFill];
         NSRectFill(NSMakeRect(NSMinX(r) + i * dx, h > 0 ? mid : mid + h, dx + 0.5, fabs(h) < 1 ? 1 : fabs(h)));
     }
 }
@@ -112,12 +128,12 @@ static CGFloat db_y(float db, NSRect r) {
     struct { NSColor* c; NSString* s; } items[] = {
         {[NSColor.secondaryLabelColor colorWithAlphaComponent:0.5], @"Mic"},
         {NSColor.systemGreenColor, @"To meeting"},
-        {NSColor.systemRedColor, @"Other voice"},
+        {NSColor.systemRedColor, @"Far voice"},
     };
     CGFloat x = p.x;
     NSDictionary* a = @{NSFontAttributeName : [NSFont systemFontOfSize:10], NSForegroundColorAttributeName : NSColor.secondaryLabelColor};
     for (int i = 0; i < 3; i++) {
-        if (i == 2 && !self.speakerCheck) break;
+        if (i == 2 && !self.nearCheck) break;
         [items[i].c setFill];
         [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x, p.y + 3.5, 7, 7)] fill];
         [items[i].s drawAtPoint:NSMakePoint(x + 10, p.y) withAttributes:a];
@@ -138,12 +154,12 @@ static CGFloat db_y(float db, NSRect r) {
     [self.dotColor setFill];
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(pad, top - 22, 9, 9)] fill];
     [self drawText:self.title at:NSMakePoint(pad + 15, top - 27) size:13 weight:NSFontWeightSemibold color:NSColor.labelColor];
-    [self drawText:self.subtitle at:NSMakePoint(pad, top - 45) size:11 weight:NSFontWeightRegular color:NSColor.secondaryLabelColor];
+    [self drawStatusLine:NSMakeRect(pad, top - 45, w, 15)];
 
     NSRect levels = NSMakeRect(pad, 62, w, top - 54 - 62);
-    NSRect match = NSMakeRect(pad, 22, w, 34);
+    NSRect near = NSMakeRect(pad, 22, w, 34);
     [self drawLevels:levels];
-    [self drawMatch:match];
+    [self drawNear:near];
     [self drawLegend:NSMakePoint(pad, 4)];
 }
 
