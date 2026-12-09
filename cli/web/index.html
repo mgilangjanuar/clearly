@@ -27,6 +27,8 @@ h1 small { font-weight: 400; color: var(--muted); font-size: 14px; margin-left: 
 h2 { font-size: 16px; margin: 0 0 4px; }
 p.sub { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: var(--shadow); }
+.card.notice { border-color: var(--warn); display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 20px; }
+.card.notice p { margin: 0; font-size: 14px; color: var(--muted); flex: 1 1 360px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
 .dot.on { background: var(--good); } .dot.off { background: var(--warn); }
@@ -46,18 +48,10 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; font-weight: 500; color: var(--muted); }
 .seg button.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-td.num { font-variant-numeric: tabular-nums; }
-.tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; cursor: pointer; border: 1px solid var(--line); background: transparent; min-height: 0; }
-.tag.allowed { color: var(--good); border-color: currentColor; }
-.tag.rejected { color: var(--bad); border-color: currentColor; }
-.empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
 .passage { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; font-size: 17px; line-height: 1.65; margin: 16px 0; }
 .meter { height: 10px; background: var(--track); border-radius: 999px; overflow: hidden; }
 .meter > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .12s linear; }
-.meter.level > i { background: linear-gradient(90deg, var(--good) 0 70%, var(--warn) 70% 90%, var(--bad) 90%); }
+.meter.far > i { background: var(--warn); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 16px 0; }
 .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
@@ -73,8 +67,6 @@ canvas { width: 100%; height: 120px; display: block; border: 1px solid var(--lin
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .players { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; }
 .players audio { width: 100%; }
-.result { border-radius: 10px; padding: 14px 16px; margin-top: 16px; border: 1px solid var(--line); }
-.result.ok { border-color: var(--good); } .result.err { border-color: var(--bad); }
 .hidden { display: none !important; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
   padding: 10px 16px; border-radius: 8px; font-size: 14px; max-width: calc(100% - 32px); }
@@ -103,23 +95,25 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
   .tune label { grid-column: 1 / 3; margin-top: 4px; }
   .tune .note { grid-column: 1 / 3; }
 }
-.slider { display: flex; align-items: center; gap: 10px; }
-.slider input { flex: 1; accent-color: var(--accent); }
-.mono { font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Clearly <small>voice profiles</small></h1>
+    <h1>Clearly <small>live test</small></h1>
     <div class="row" style="gap:8px">
       <span class="pill" id="driverPill"><span class="dot"></span><span>checking driver…</span></span>
     </div>
   </header>
 
+  <section class="card notice hidden" id="voicesNotice">
+    <p>Voice profiles from an earlier version of Clearly are still on this Mac. Clearly no longer uses them.</p>
+    <button class="danger" id="voicesDelete">Delete voice data</button>
+  </section>
+
   <section class="card">
     <h2>Microphone</h2>
-    <p class="sub">The physical mic that feeds Clearly Microphone. Enrollment and live use should use the same one.</p>
+    <p class="sub">The physical mic that feeds Clearly Microphone. Clearly keeps the nearest voice at this mic and lowers voices further away.</p>
     <div class="row">
       <div class="field grow">
         <label class="lbl" for="inputSel">Input device</label>
@@ -132,74 +126,9 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
     </div>
   </section>
 
-  <section class="card">
-    <h2>Voices</h2>
-    <p class="sub">Allowed voices pass through. Every other enrolled voice is actively rejected, so enroll people who are often near you.</p>
-    <div id="voices"></div>
-  </section>
-
-  <section class="card" id="enrollCard">
-    <h2>Enroll a voice</h2>
-    <p class="sub">Read the passage at your normal meeting volume, in the room you usually call from. Record the same name several times: each recording gets a different text, and the profile learns from all of them.</p>
-    <div id="enrollSetup">
-      <div class="row">
-        <div class="field" style="width:200px">
-          <label class="lbl" for="nameIn">Name</label>
-          <input type="text" id="nameIn" value="me" maxlength="31" autocomplete="off" spellcheck="false">
-        </div>
-        <div class="field">
-          <span class="lbl">Record with</span>
-          <div class="seg" id="enrollSource">
-            <button type="button" data-v="device" class="on">Clearly (selected mic)</button>
-            <button type="button" data-v="browser">Browser mic</button>
-          </div>
-        </div>
-        <div class="field hidden" id="enrollModeField">
-          <span class="lbl">Existing voice</span>
-          <div class="seg" id="enrollMode">
-            <button type="button" data-v="add" class="on">Add recording</button>
-            <button type="button" data-v="replace">Start over</button>
-          </div>
-        </div>
-        <div class="field" style="width:130px">
-          <label class="lbl" for="durSel">Length</label>
-          <select id="durSel"><option value="30">30 s</option><option value="40">40 s</option><option value="60" selected>60 s</option><option value="90">90 s</option></select>
-        </div>
-      </div>
-      <div class="row browserOnly hidden" style="margin-top:12px">
-        <div class="field grow">
-          <label class="lbl" for="browserMicE">Browser microphone</label>
-          <select id="browserMicE" class="browserMic"><option value="">Default (grant access to list mics)</option></select>
-        </div>
-      </div>
-      <div class="hint" id="nameHint" style="margin-top:10px"></div>
-      <div class="row" style="margin-top:12px"><button class="primary" id="enrollStart">Start recording</button></div>
-    </div>
-
-    <div id="enrollRun" class="hidden">
-      <label class="lbl" id="passageLbl"></label>
-      <div class="passage" id="passage"></div>
-      <div class="stats">
-        <div class="stat"><b id="eLeft">60 s</b><span>time left</span></div>
-        <div class="stat"><b id="eSpeech">0.0 s</b><span>clear speech captured</span></div>
-        <div class="stat"><b id="eLevel">–</b><span>input level</span></div>
-      </div>
-      <label class="lbl">Input level</label>
-      <div class="meter level" style="margin:6px 0 14px"><i id="eLevelBar"></i></div>
-      <label class="lbl">Speech captured (aim for 25 s)</label>
-      <div class="meter" style="margin:6px 0 10px"><i id="eSpeechBar"></i></div>
-      <div class="hint" id="eHint"></div>
-      <div class="row" style="margin-top:12px">
-        <button class="primary" id="enrollSave" disabled>Stop and save</button>
-        <button id="enrollCancel">Cancel</button>
-      </div>
-    </div>
-    <div id="enrollResult" class="result hidden"></div>
-  </section>
-
   <section class="card" id="testCard">
     <h2>Test live</h2>
-    <p class="sub">Talk, then have someone else talk or play a video. Only allowed voices should pass. Nothing is sent to Clearly Microphone from here.</p>
+    <p class="sub">Talk close to the mic, then have someone further away talk or play a video. Only the nearest voice should pass. Nothing is sent to Clearly Microphone from here.</p>
     <div id="testSetup">
       <div class="row">
         <div class="field">
@@ -223,8 +152,8 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
           <p class="note" id="placeHelp"></p>
         </div>
         <div>
-          <label class="check"><input type="checkbox" id="extractOn" checked> Remove other voices that talk over you</label>
-          <p class="note">A small neural network keeps only your allowed voices while you speak. It lowers an overlapping voice but does not remove it fully. Turn it off if your quiet speech gets cut.</p>
+          <label class="check"><input type="checkbox" id="extractOn" checked> Lower other voices that talk over the nearest voice</label>
+          <p class="note">A small neural network keeps the nearest voice while it speaks. It lowers an overlapping voice but does not remove it fully. Turn it off if quiet speech gets cut.</p>
         </div>
         <details class="adv" id="advanced">
           <summary>Advanced settings</summary>
@@ -242,16 +171,20 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
         <button id="testStop">Stop</button>
       </div>
       <div class="stats">
-        <div class="stat"><b id="tMatch">–</b><span>voice match (above 0 passes)</span></div>
+        <div class="stat"><b id="tNear">–</b><span>nearness (1 = the nearest voice)</span></div>
+        <div class="stat"><b id="tPrimary">–</b><span>level of the nearest voice</span></div>
         <div class="stat"><b id="tVoiced">–</b><span>speech detected</span></div>
         <div class="stat"><b id="tIn">–</b><span>mic level</span></div>
         <div class="stat"><b id="tOut">–</b><span>sent to meeting</span></div>
       </div>
+      <label class="lbl" for="nearBar">Nearness</label>
+      <div class="meter" id="nearMeter" style="margin:6px 0 14px" role="meter" aria-valuemin="0" aria-valuemax="1"><i id="nearBar"></i></div>
       <label class="lbl">Read this aloud at your normal meeting volume (about 60 s)</label>
       <div class="passage">So here's where we are with the project. The first part is done, and the numbers look better than we expected. We had some trouble with the setup last week, but the team fixed it on Thursday, and everything has been stable since then. <i>(lean back a little)</i> Now, the second part is harder. We still need answers from the client about the budget, the timeline and who signs off on the final design. I sent them an email on Monday, and I'll call them again tomorrow morning. <i>(speak softly)</i> If they don't reply by Friday, we should probably move the review to next week. <i>(normal voice)</i> One more thing: please put your questions in the shared document before the end of the day, so I can sort them before our next call. Does that sound okay to everyone? Great. Let's take five minutes, and then we'll go through the slides one by one.</div>
       <canvas id="chart" width="1600" height="240"></canvas>
       <div class="legend">
-        <span><i style="background:var(--accent)"></i>voice match</span>
+        <span><i style="background:var(--accent)"></i>near voice</span>
+        <span><i style="background:var(--warn)"></i>far voice</span>
         <span><i style="background:var(--good);opacity:.35"></i>passing</span>
         <span><i style="background:var(--muted)"></i>mic level</span>
       </div>
@@ -271,7 +204,6 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const MIN_SPEECH = 8, GOOD_SPEECH = 25;
 let state = null, session = null, pollTimer = null, capture = null;
 
 function toast(msg) {
@@ -304,9 +236,9 @@ async function refresh() {
   const pill = $("driverPill");
   pill.querySelector(".dot").className = "dot " + (state.driver ? "on" : "off");
   pill.lastElementChild.textContent = state.driver ? "Driver loaded" : "Driver not installed (sudo make install)";
-  $("cfgDir").textContent = "Profiles are stored in " + state.config_dir + "/voices";
-  renderDevices(); renderVoices();
-  if (!pollTimer && $("nameIn").oninput) $("nameIn").oninput();
+  $("cfgDir").textContent = "Settings are stored in " + state.config_dir;
+  $("voicesNotice").classList.toggle("hidden", !state.voices_data);
+  renderDevices();
 }
 
 function renderDevices() {
@@ -328,52 +260,9 @@ function renderDevices() {
   if (ch.selectedIndex < 0) ch.value = "1";
 }
 
-function renderVoices() {
-  const box = $("voices"); box.replaceChildren();
-  if (!state.voices.length) {
-    const p = document.createElement("div"); p.className = "empty";
-    p.textContent = "No voices yet. Enroll yourself below with the name \"me\".";
-    box.append(p); return;
-  }
-  const t = document.createElement("table");
-  t.innerHTML = "<thead><tr><th>Voice</th><th>Role</th><th>Speech</th><th>Recorded with</th><th></th></tr></thead>";
-  const tb = document.createElement("tbody");
-  for (const v of state.voices) {
-    const tr = document.createElement("tr");
-    const name = document.createElement("td"); name.textContent = v.name; name.style.fontWeight = "600";
-    const role = document.createElement("td"); const tag = document.createElement("button");
-    tag.className = "tag " + (v.allowed ? "allowed" : "rejected");
-    tag.textContent = v.allowed ? "Allowed" : "Rejected";
-    tag.title = "Click to " + (v.allowed ? "reject" : "allow");
-    tag.onclick = () => toggleAllow(v.name);
-    role.append(tag);
-    const sp = document.createElement("td"); sp.className = "num";
-    sp.textContent = v.speech.toFixed(1) + " s" + (v.recordings ? " · " + v.recordings + " recording" + (v.recordings === 1 ? "" : "s") : "");
-    const dv = document.createElement("td"); dv.textContent = v.device; dv.style.color = "var(--muted)";
-    const act = document.createElement("td"); act.style.textAlign = "right";
-    const del = document.createElement("button"); del.className = "danger"; del.textContent = "Delete";
-    del.onclick = () => forget(v.name);
-    act.append(del);
-    tr.append(name, role, sp, dv, act); tb.append(tr);
-  }
-  t.append(tb); box.append(t);
-}
-
-async function toggleAllow(name) {
-  const allowed = new Set(state.voices.filter((v) => v.allowed).map((v) => v.name));
-  allowed.has(name) ? allowed.delete(name) : allowed.add(name);
-  if (!allowed.size) { toast("At least one voice must stay allowed"); return; }
-  try { await api("/api/allow?" + qs({ names: [...allowed].join(",") }), { post: true }); } catch (e) { toast(e.message); }
-  refresh();
-}
-
-async function forget(name) {
-  if (!confirm("Delete the voice profile \"" + name + "\"? This cannot be undone.")) return;
-  try {
-    await api("/api/forget?" + qs({ name }), { post: true });
-    const rest = state.voices.filter((v) => v.allowed && v.name !== name).map((v) => v.name);
-    if (state.allow) await api("/api/allow?" + qs({ names: rest.join(",") }), { post: true }).catch(() => {});
-  } catch (e) { toast(e.message); }
+async function deleteVoices() {
+  if (!confirm("Delete the voice profiles of the earlier version from " + state.config_dir + "/voices? This cannot be undone.")) return;
+  try { await api("/api/voices/delete", { post: true }); toast("Voice data deleted"); } catch (e) { toast(e.message); }
   refresh();
 }
 
@@ -458,68 +347,7 @@ async function poll() {
   try { session = await api("/api/session"); } catch { return; }
   if (!session.active) return;
   if (capture && capture.failed) { toast("Upload failed: " + capture.failed.message); }
-  if (session.mode === "enroll") updateEnroll(session); else updateTest(session);
-}
-
-/* Enroll */
-function showEnroll(running) {
-  $("enrollSetup").classList.toggle("hidden", running);
-  $("enrollRun").classList.toggle("hidden", !running);
-  document.querySelectorAll("#testStart, #enrollStart").forEach((b) => (b.disabled = running));
-}
-
-function updateEnroll(s) {
-  const left = Math.max(0, s.target - s.elapsed);
-  $("eLeft").textContent = Math.ceil(left) + " s";
-  $("eSpeech").textContent = s.speech.toFixed(1) + " s";
-  $("eLevel").textContent = s.level > -100 ? s.level.toFixed(0) + " dB" : "silent";
-  $("eLevelBar").style.width = Math.max(0, Math.min(100, (s.level + 70) / 70 * 100)) + "%";
-  $("eSpeechBar").style.width = Math.min(100, s.speech / GOOD_SPEECH * 100) + "%";
-  $("enrollSave").disabled = s.speech < MIN_SPEECH;
-  const h = $("eHint");
-  if (s.device_changed) { h.className = "hint bad"; h.textContent = "The microphone changed or disconnected. Cancel and start again."; }
-  else if (s.level < -60) { h.className = "hint bad"; h.textContent = s.source === "device"
-      ? "Can't hear anything. Check the mic, its gain, and that your terminal app has Microphone access (System Settings, Privacy & Security)."
-      : "Can't hear anything. Check the mic and its gain."; }
-  else if (s.level < -45) { h.className = "hint warn"; h.textContent = "Quiet. Move closer to the mic or raise its gain."; }
-  else if (s.level > -3) { h.className = "hint warn"; h.textContent = "Very loud, may clip. Lower the mic gain a little."; }
-  else if (s.speech >= GOOD_SPEECH) { h.className = "hint good"; h.textContent = "Plenty of speech. Save whenever you're ready."; }
-  else { h.className = "hint"; h.textContent = "Keep reading. If you finish the passage, keep talking naturally."; }
-  if (left <= 0 && !updateEnroll.saving) { updateEnroll.saving = true; finishEnroll(true); }
-}
-
-async function finishEnroll(save) {
-  const res = $("enrollResult");
-  $("enrollSave").disabled = true; $("enrollCancel").disabled = true;
-  if (save) { $("eHint").className = "hint"; $("eHint").textContent = "Training the voice model…"; }
-  try {
-    if (save && session && session.speech < MIN_SPEECH) throw new Error("only " + session.speech.toFixed(1) + " s of clear speech; need at least " + MIN_SPEECH + " s. Speak louder or closer to the mic.");
-    const r = await endSession(save ? "/api/session/stop" : "/api/session/cancel");
-    if (save) {
-      const eer = r.eer * 100;
-      const q = eer < 5 ? ["Excellent", "good"] : eer < 10 ? ["Good", "good"] : eer < 15 ? ["Fair", "warn"] : ["Weak", "bad"];
-      res.className = "result ok";
-      res.innerHTML = "";
-      const h = document.createElement("div"); h.style.fontWeight = "600";
-      h.textContent = "Saved \"" + r.name + "\" from " + r.recordings + " recording" + (r.recordings === 1 ? "" : "s") + ". Profile quality: " + q[0];
-      const d = document.createElement("div"); d.className = "hint " + q[1];
-      d.textContent = r.speech.toFixed(1) + " s of speech · separation error " + eer.toFixed(1) + "% · your margin " +
-        (r.user_margin >= 0 ? "+" : "") + r.user_margin.toFixed(2) + " vs impostors " + r.impostor_margin.toFixed(2) +
-        (eer >= 15 ? ". Add more recordings, in a quieter room, closer to the mic." : ". Try it in Test live below.");
-      const more = document.createElement("div"); more.className = "row"; more.style.marginTop = "10px";
-      const again = document.createElement("button"); again.textContent = "Record another text";
-      again.onclick = async () => { await refresh(); $("nameIn").value = r.name; $("enrollMode").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === "add")); $("nameIn").oninput(); $("enrollStart").onclick(); };
-      more.append(again);
-      res.append(h, d, more);
-    } else res.className = "result hidden";
-  } catch (e) {
-    await api("/api/session/cancel", { post: true }).catch(() => {});
-    res.className = "result err"; res.textContent = "Not saved: " + e.message;
-  }
-  updateEnroll.saving = false;
-  $("enrollCancel").disabled = false;
-  showEnroll(false);
-  refresh();
+  updateTest(session);
 }
 
 /* Test */
@@ -527,40 +355,50 @@ const hist = [];
 function showTest(running) {
   $("testSetup").classList.toggle("hidden", running);
   $("testRun").classList.toggle("hidden", !running);
-  document.querySelectorAll("#testStart, #enrollStart").forEach((b) => (b.disabled = running));
+  $("testStart").disabled = running;
 }
 
 function updateTest(s) {
-  $("tMatch").textContent = s.speaker_check ? (s.match >= 0 ? "+" : "") + s.match.toFixed(2) : "off";
+  const near = Math.max(0, Math.min(1, Number(s.near)));
+  $("tNear").textContent = s.voiced ? near.toFixed(2) : "–";
+  $("tPrimary").textContent = typeof s.primary === "number" ? s.primary.toFixed(1) + " dBFS" : "learning…";
   $("tVoiced").textContent = s.voiced ? "Yes" : "No";
   $("tIn").textContent = s.level > -100 ? s.level.toFixed(0) + " dB" : "silent";
   $("tOut").textContent = s.out > -100 ? s.out.toFixed(0) + " dB" : "silent";
+  $("nearBar").style.width = near * 100 + "%";
+  $("nearMeter").classList.toggle("far", near < 0.5);
+  $("nearMeter").setAttribute("aria-valuenow", near.toFixed(2));
   $("lamp").className = "lamp " + (s.gate ? "open" : "closed");
   $("lampText").textContent = s.gate ? "Passing to meeting" : "Held back";
-  hist.push({ m: s.match, g: s.gate, l: s.level });
+  const h = $("testHint");
+  if (s.device_changed) { h.className = "hint bad"; h.textContent = "The microphone changed or disconnected. Stop and start again."; }
+  hist.push({ n: near, v: s.voiced, f: s.far, g: s.gate, l: s.level });
   if (hist.length > 400) hist.shift();
-  drawChart(s.speaker_check);
+  drawChart();
 }
 
-function drawChart(speakerCheck) {
+function drawChart() {
   const c = $("chart"), g = c.getContext("2d"), W = c.width, H = c.height;
   const css = getComputedStyle(document.documentElement);
   const col = (v) => css.getPropertyValue(v).trim();
   g.clearRect(0, 0, W, H);
-  const n = 400, dx = W / n, off = n - hist.length;
+  const n = 400, dx = W / n, off = n - hist.length, band = H * 0.12;
   g.globalAlpha = 0.25; g.fillStyle = col("--good");
-  hist.forEach((p, i) => { if (p.g) g.fillRect((off + i) * dx, 0, dx + 1, H); });
+  hist.forEach((p, i) => { if (p.g) g.fillRect((off + i) * dx, 0, dx + 1, H - band); });
   g.globalAlpha = 1;
-  const y0 = H / 2, scale = H / 2 / 8;
-  g.strokeStyle = col("--line"); g.lineWidth = 2;
-  g.beginPath(); g.moveTo(0, y0); g.lineTo(W, y0); g.stroke();
+  hist.forEach((p, i) => {
+    if (!p.v) return;
+    g.fillStyle = p.f ? col("--warn") : col("--accent");
+    g.fillRect((off + i) * dx, H - band, dx + 1, band);
+  });
+  const top = 4, bot = H - band - 4;
   const line = (key, color, map) => {
     g.strokeStyle = color; g.lineWidth = 3; g.beginPath();
     hist.forEach((p, i) => { const x = (off + i) * dx, y = map(p[key]); i ? g.lineTo(x, y) : g.moveTo(x, y); });
     g.stroke();
   };
-  line("l", col("--muted"), (v) => H - Math.max(0, Math.min(1, (v + 80) / 80)) * H);
-  if (speakerCheck) line("m", col("--accent"), (v) => Math.max(2, Math.min(H - 2, y0 - v * scale)));
+  line("l", col("--muted"), (v) => bot - Math.max(0, Math.min(1, (v + 80) / 80)) * (bot - top));
+  line("n", col("--accent"), (v) => bot - v * (bot - top));
 }
 
 async function finishTest() {
@@ -574,33 +412,48 @@ async function finishTest() {
   $("players").classList.remove("hidden");
 }
 
-/* Wiring */
-bindSeg("enrollSource", (v) => $("enrollCard").querySelector(".browserOnly").classList.toggle("hidden", v !== "browser"));
-bindSeg("testSource", (v) => $("testCard").querySelector(".browserOnly").classList.toggle("hidden", v !== "browser"));
-$("inputSel").onchange = () => { $("chanSel").value = "1"; saveInput(); };
-$("chanSel").onchange = saveInput;
-const TUNE_SECTIONS = [["Your voice", [0, 1, 2]], ["Noise", [3, 4, 7]], ["Timing", [5, 6]], ["Output", [8]]];
+/* Tuning: the server lists the knobs; values are stored by key, so knobs added or removed later do not break the page. */
+const TUNE_SECTIONS = [["Background voices", ["near", "floor"]], ["Noise", ["suppress", "voicing"]], ["Timing", ["lookahead", "hangover"]], ["Output", ["gain"]]];
+const TUNE_STORE = "clearly.tune";
 let tune = null, tuneVals = [];
 function fmtTune(t, v) { return (t.sign && v >= 0 ? "+" : "") + Number(v).toFixed(t.decimals) + (t.unit ? " " + t.unit : ""); }
 function saveTune() {
-  try { localStorage.setItem("clearly.tune", JSON.stringify({ v: tuneVals, x: $("extractOn").checked, open: $("advanced").open })); } catch (e) {}
+  const k = {};
+  tune.tunings.forEach((t, i) => (k[t.key] = tuneVals[i]));
+  try { localStorage.setItem(TUNE_STORE, JSON.stringify({ k, x: $("extractOn").checked, open: $("advanced").open })); } catch (e) {}
+}
+function restoreTune() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(TUNE_STORE) || "null"); } catch (e) {}
+  if (!s || typeof s !== "object") return;
+  if (s.k && typeof s.k === "object") tune.tunings.forEach((t, i) => {
+    const v = Number(s.k[t.key]);
+    if (Object.prototype.hasOwnProperty.call(s.k, t.key) && Number.isFinite(v)) tuneVals[i] = Math.max(t.min, Math.min(t.max, v));
+  });
+  if (typeof s.x === "boolean") $("extractOn").checked = s.x;
+  if (s.open === true) $("advanced").open = true;
 }
 function renderTune() {
   tune.tunings.forEach((t, i) => { $("tv" + i).value = tuneVals[i]; $("to" + i).textContent = fmtTune(t, tuneVals[i]); });
-  const p = tune.presets.findIndex((p) => p.values.every((x, i) => Math.abs(x - tuneVals[i]) < 1e-3));
+  const p = tune.presets.findIndex((p) => p.values.length === tuneVals.length && p.values.every((x, i) => Math.abs(x - tuneVals[i]) < 1e-3));
   $("placeSeg").querySelectorAll("button").forEach((b, i) => { b.classList.toggle("on", i === p); b.setAttribute("aria-pressed", i === p); });
   $("placeHelp").textContent = p >= 0 ? tune.presets[p].help : "Custom: you changed the advanced settings. Pick a place to start again from its values.";
 }
 async function loadTune() {
   tune = await api("/api/tuning");
   tuneVals = tune.presets[0].values.slice();
-  tune.presets.forEach((p, i) => {
+  tune.presets.forEach((p) => {
     const b = document.createElement("button"); b.type = "button"; b.textContent = p.name;
     b.onclick = () => { tuneVals = p.values.slice(); renderTune(); saveTune(); };
     $("placeSeg").appendChild(b);
   });
-  const box = $("tuneSections");
-  TUNE_SECTIONS.forEach(([title, items]) => {
+  const box = $("tuneSections"), placed = new Set();
+  const sections = TUNE_SECTIONS.map(([title, keys]) => [title, keys.map((k) => tune.tunings.findIndex((t) => t.key === k)).filter((i) => i >= 0)]);
+  sections.forEach(([, items]) => items.forEach((i) => placed.add(i)));
+  const rest = tune.tunings.map((_, i) => i).filter((i) => !placed.has(i));
+  if (rest.length) sections.push(["Other", rest]);
+  sections.forEach(([title, items]) => {
+    if (!items.length) return;
     const h = document.createElement("div"); h.className = "sect"; h.textContent = title; box.appendChild(h);
     const g = document.createElement("div"); g.className = "tune"; box.appendChild(g);
     items.forEach((i) => {
@@ -615,12 +468,7 @@ async function loadTune() {
     });
   });
   $("extractOn").checked = tune.extract;
-  try {
-    const s = JSON.parse(localStorage.getItem("clearly.tune") || "null");
-    if (s && Array.isArray(s.v) && s.v.length === tuneVals.length) tuneVals = s.v.map(Number);
-    if (s && typeof s.x === "boolean") $("extractOn").checked = s.x;
-    if (s && s.open) $("advanced").open = true;
-  } catch (e) {}
+  restoreTune();
   $("extractOn").onchange = saveTune;
   $("advanced").ontoggle = saveTune;
   $("tuneReset").onclick = () => { tuneVals = tune.presets[0].values.slice(); $("extractOn").checked = tune.extract; renderTune(); saveTune(); };
@@ -632,57 +480,25 @@ function tuneParams() {
   return q;
 }
 
-function existingVoice() { const v = $("nameIn").value.trim(); return state && state.voices.find((x) => x.name === v); }
-function addMode() { return !!existingVoice() && segValue("enrollMode") === "add"; }
-function nextRecording() { const x = existingVoice(); return addMode() ? x.recordings : 0; }
-
-$("nameIn").oninput = () => {
-  const v = $("nameIn").value.trim(), h = $("nameHint"), x = existingVoice();
-  $("enrollModeField").classList.toggle("hidden", !x);
-  if (!/^[A-Za-z0-9_-]{1,31}$/.test(v)) { h.className = "hint bad"; h.textContent = "Use letters, digits, - or _ only."; }
-  else if (x && addMode()) {
-    h.className = "hint";
-    h.textContent = x.recordings
-      ? "Recording " + (x.recordings + 1) + " for \"" + v + "\", with a new text. The profile is retrained on all " + (x.recordings + 1) + " recordings."
-      : "\"" + v + "\" was enrolled before recordings were kept, so this starts a new set and replaces the current profile.";
-  }
-  else if (x) { h.className = "hint warn"; h.textContent = "Deletes the " + (x.recordings || "earlier") + " recording" + (x.recordings === 1 ? "" : "s") + " of \"" + v + "\" and starts over."; }
-  else { h.className = "hint"; h.textContent = v === "me" ? "\"me\" is allowed by default." : "New voices are rejected until you allow them."; }
-  $("enrollStart").disabled = !/^[A-Za-z0-9_-]{1,31}$/.test(v);
-};
-bindSeg("enrollMode", () => $("nameIn").oninput());
-
-$("enrollStart").onclick = async () => {
-  $("enrollResult").className = "result hidden";
-  const n = nextRecording();
-  $("passageLbl").textContent = "Text " + (n % state.passages.length + 1) + " of " + state.passages.length + (addMode() ? " · recording " + (n + 1) : "");
-  $("passage").textContent = state.passages[n % state.passages.length].replace(/\s*\n\s*/g, " ").trim();
-  $("eHint").className = "hint"; $("eHint").textContent = "Starting…";
-  $("enrollSave").disabled = true;
-  showEnroll(true);
-  try {
-    await startSession({ mode: "enroll", name: $("nameIn").value.trim(), seconds: $("durSel").value, add: addMode() ? 1 : 0 }, segValue("enrollSource"), "browserMicE");
-  } catch (e) { showEnroll(false); toast("Could not start: " + e.message); }
-};
-$("enrollSave").onclick = () => finishEnroll(true);
-$("enrollCancel").onclick = () => finishEnroll(false);
+/* Wiring */
+bindSeg("testSource", (v) => $("testCard").querySelector(".browserOnly").classList.toggle("hidden", v !== "browser"));
+$("inputSel").onchange = () => { $("chanSel").value = "1"; saveInput(); };
+$("chanSel").onchange = saveInput;
+$("voicesDelete").onclick = deleteVoices;
 
 $("testStart").onclick = async () => {
   hist.length = 0; $("players").classList.add("hidden");
-  const hasAllowed = state.voices.some((v) => v.allowed);
   $("testHint").className = "hint"; $("testHint").textContent = "";
   showTest(true);
-  try {
-    await startSession({ mode: "test", ...tuneParams() }, segValue("testSource"), "browserMicT");
-    if (!hasAllowed) toast("No voices enrolled: any speech passes");
-  } catch (e) { showTest(false); toast("Could not start: " + e.message); }
+  try { await startSession({ mode: "test", ...tuneParams() }, segValue("testSource"), "browserMicT"); }
+  catch (e) { showTest(false); toast("Could not start: " + e.message); }
 };
 $("testStop").onclick = finishTest;
 
 window.addEventListener("pagehide", () => { navigator.sendBeacon && fetch("/api/session/cancel", { method: "POST", headers: { "X-Clearly": "1" }, keepalive: true }).catch(() => {}); });
 if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", listBrowserMics);
 
-refresh().then(() => { $("nameIn").oninput(); listBrowserMics(); });
+refresh().then(listBrowserMics);
 loadTune().catch((e) => toast("Could not load settings: " + e.message));
 setInterval(() => { if (!pollTimer) refresh(); }, 5000);
 </script>
