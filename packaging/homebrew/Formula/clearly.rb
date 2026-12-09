@@ -1,5 +1,5 @@
 class Clearly < Formula
-  desc "Virtual microphone for macOS that passes only your voice"
+  desc "Virtual microphone for macOS that passes only the voice nearest the mic"
   homepage "https://github.com/mgilangjanuar/clearly"
   url "https://github.com/mgilangjanuar/clearly/archive/refs/tags/v0.1.0.tar.gz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
