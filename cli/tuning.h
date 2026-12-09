@@ -5,7 +5,7 @@
 
 // User-facing tuning knobs and place presets, shared by the app, the CLI and the web page.
 
-#define TUNING_COUNT 9
+#define TUNING_COUNT 7
 #define PRESET_COUNT 4
 
 typedef struct {
