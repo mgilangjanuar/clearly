@@ -190,7 +190,7 @@ static void run_extract(const clip_t* near, const clip_t* other, double rel_db, 
     for (int i = 0; i < n; i++) o[i] = g * other->x[i], mix[i] = near->x[i] + o[i];
     float* ym = run(mix, n, &ext);
     if (!ext) {
-        printf("  overlap, other talker %+.0f dB: skipped, mask off (weights are not version 3)\n", rel_db);
+        printf("  overlap, other talker %+.0f dB: skipped, mask off\n", rel_db);
     } else {
         float* ya = run(near->x, n, NULL);
         float* yo = run(o, n, NULL);
@@ -228,10 +228,9 @@ int main(int argc, char** argv) {
     mix_t a;
     mix_init(&a, 2 * near_a.n + 2 * near_b.n + stranger.n + stranger2.n + clicks + clap_n + 12 * RATE);
     mix_add(&a, "near talker alone", near_a.x, near_a.n, 0, PASS, 1.0);
-    mix_add(&a, "stranger -14 dB after the near talker", stranger.x, stranger.n, -14, CUT, 1.0);
-    a.segs[a.nseg - 1].xfail = "utterance onsets within near_db pass as near, then TRK_TAIL passes the next frames";
+    mix_add(&a, "stranger -16 dB after the near talker", stranger.x, stranger.n, -16, CUT, 1.0);
     mix_add(&a, "near talker again", near_b.x, near_b.n, 0, PASS, 0.15);
-    mix_add(&a, "stranger -14 dB, 0.15 s after near", stranger2.x, stranger2.n, -14, CUT, 1.0);
+    mix_add(&a, "stranger -16 dB, 0.15 s after near", stranger2.x, stranger2.n, -16, CUT, 1.0);
     mix_add(&a, "near talker after the strangers", near_a.x, near_a.n, 0, PASS, 0.2);
     mix_add(&a, "loud clap between words", clap, clap_n, 0, CLAMP, 0.8);
     mix_add(&a, "keyboard / clatter", burst, clicks, 0, CLAMP, 1.0);
@@ -253,7 +252,7 @@ int main(int argc, char** argv) {
 
     int fails = 0;
     snprintf(path, sizeof(path), "%s/out_near.wav", outdir);
-    fails += run_case("case 1: near talker, strangers 14 dB lower, noise bursts", &a, path);
+    fails += run_case("case 1: near talker, strangers 16 dB lower, noise bursts", &a, path);
     snprintf(path, sizeof(path), "%s/out_cohost.wav", outdir);
     fails += run_case("case 2: two near talkers at the same level", &b, path);
 

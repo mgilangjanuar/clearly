@@ -69,7 +69,7 @@ $(BUILD)/libclearly_dsp.dylib: $(DSP_SRC) $(wildcard dsp/*.h) $(WEIGHTS)
 test: $(BUILD)/test_dsp
 	./$(BUILD)/test_dsp
 
-e2e: cli
+e2e: $(WEIGHTS)
 	./tests/e2e.sh
 
 web: cli
