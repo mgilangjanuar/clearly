@@ -23,6 +23,12 @@
 #define LEVEL_FAST 4.0f
 #define LEVEL_FAST_HOPS 150
 #define LEVEL_SLEW_DB 1.0f
+#define LEVEL_SLEW_DOWN_DB 0.2f
+#define LEVEL_HEADROOM_DB 12.0f
+#define COLD_BOOST_DB 6.0f
+#define RESEED_DB 24.0f
+#define RESEED_HOPS 5
+#define FAR_LONG_HOPS 20
 #define LEVEL_DEFAULT_DB -30.0f
 #define COLD_HOPS 94
 #define CONFIRM_HOPS 10
@@ -32,7 +38,7 @@
 #define NEAR_WIDTH_DB 2.0f
 #define FAR_ALPHA 0.15f
 #define FAR_SEED_DB 4.0f
-#define TAIL_MIN_RUN 8
+#define TAIL_MIN_RUN 3
 #define ONSET_REARM 30
 #define TRK_NONE 0
 #define TRK_TAIL 1
@@ -73,7 +79,7 @@ struct processor {
 
     voicing_t* voicing;
     float far_gap, far_gain, near_now;
-    int trk, far_run, far_since_near, near_run, quiet_run;
+    int trk, far_run, far_since_near, near_run, quiet_run, far_len, loud_run;
     float prev_snr;
     int voiced_run;
 
@@ -81,7 +87,7 @@ struct processor {
     float slot_gain[PROC_MAX_LOOKAHEAD + 1], slot_far[PROC_MAX_LOOKAHEAD + 1];
     float applied_gain;
     int delay_idx;
-    long last_active, last_near, last_onset, last_voiced, last_mine, last_far;
+    long last_active, last_near, last_onset, last_voiced, last_mine, last_far, last_far_long;
     int onset_run, onset_len;
     int hang_hops;
     float gate_gain, gate_floor, att_coef, rel_coef;
@@ -140,6 +146,8 @@ static float cold_percentile(const processor_t* p) {
 
 // Until near speech confirms a saved level, the last second of voiced speech can replace it.
 static void seed_level(processor_t* p, float level_db, int far) {
+    // Quiet pitched noise can fill the buffer first; a much louder voice is the talker, so start over.
+    if (p->cold_n && level_db > cold_percentile(p) + p->p.near_db) p->cold_n = p->cold_at = p->seed_n = 0;
     p->cold[p->cold_at] = level_db;
     p->cold_at = (p->cold_at + 1) % COLD_HOPS;
     if (p->cold_n < COLD_HOPS) p->cold_n++;
@@ -160,6 +168,7 @@ static void track_level(processor_t* p, float level_db) {
 
 static float voice_level_gain(const processor_t* p) {
     float g = p->p.level_target_db - p->level_ref;
+    if (!p->confirmed && g > COLD_BOOST_DB) g = COLD_BOOST_DB;
     return db_to_lin(g < LEVEL_MIN_DB ? LEVEL_MIN_DB : g > LEVEL_MAX_DB ? LEVEL_MAX_DB : g);
 }
 
@@ -180,7 +189,7 @@ processor_t* processor_create(const proc_params_t* params) {
     p->limiter_rel = expf(-1.0f / (0.050f * PROC_RATE));
     p->makeup = db_to_lin(p->p.gain_db);
     p->hang_hops = (int)(p->p.hangover_ms / 1000.0f * PROC_RATE / HOP + 0.5f);
-    p->last_active = p->last_near = p->last_onset = p->last_voiced = p->last_mine = p->last_far = -1000000;
+    p->last_active = p->last_near = p->last_onset = p->last_voiced = p->last_mine = p->last_far = p->last_far_long = -1000000;
     p->have_level = isfinite(p->p.start_level_db);
     p->primary_db = p->level_ref = p->have_level ? p->p.start_level_db : LEVEL_DEFAULT_DB;
     p->near_now = 1.0f;
@@ -367,16 +376,27 @@ static void process_hop(processor_t* p, float* out) {
     int judged = p->p.near_db > 0.0f && (p->confirmed || isfinite(p->p.start_level_db));
     if (p->frame - p->last_voiced > TRK_FORGET) p->trk = TRK_NONE, p->near_run = 0;
     int below = voiced && judged && p->primary_db - level_db > p->p.near_db;
+    // Speech far above a confirmed level means the level came from something else: learn it again.
+    p->loud_run = voiced && p->confirmed && level_db > p->primary_db + RESEED_DB ? p->loud_run + 1 : voiced ? 0 : p->loud_run;
+    if (p->loud_run >= RESEED_HOPS) {
+        p->confirmed = p->cold_n = p->cold_at = p->seed_n = p->near_n = p->loud_run = 0;
+        p->p.start_level_db = NAN;
+        p->trk = TRK_NONE;
+        below = 0;
+    }
     if (voiced && !p->confirmed) seed_level(p, level_db, below);
     float gap = p->primary_db - level_db;
     // One loud syllable does not make a far voice near: a far utterance ends when its smoothed gap closes.
     int was_far = p->trk == TRK_FAR, was_trk = p->trk;
+    // Speech well inside the near range is the near talker: it ends a far verdict at once.
+    int sure = voiced && gap < 0.5f * p->p.near_db;
+    if (sure) p->trk = TRK_NONE;
     if (voiced && judged) {
         // After a far verdict the next utterance starts as far until its level says near.
-        int far_recent = p->last_far > p->last_near && p->frame - p->last_far <= FAR_FORGET;
-        if (p->trk == TRK_NONE && (below || far_recent)) {
+        int far_recent = p->last_far_long > p->last_near && p->frame - p->last_far_long <= FAR_FORGET;
+        if (p->trk == TRK_NONE && !sure && (below || far_recent)) {
             // A quieter frame straight after near speech is usually a word trailing off.
-            int tail = p->frame - p->last_near <= 2 && p->near_run >= TAIL_MIN_RUN;
+            int tail = p->frame - p->last_near <= 10 && p->near_run >= TAIL_MIN_RUN;
             p->trk = tail ? TRK_TAIL : TRK_FAR;
             p->far_gap = tail ? 0.0f : p->p.near_db + FAR_SEED_DB;
         } else if (p->trk == TRK_TAIL && !below) {
@@ -390,7 +410,7 @@ static void process_hop(processor_t* p, float* out) {
     int far = voiced && p->trk == TRK_FAR;
     int near = !judged || gap <= p->p.near_db;
     // Consonants before the first vowel ("ch", "s", "t") carry no pitch; open early on sustained near energy.
-    int rising = !voiced && wide_snr_db >= ONSET_SNR_DB && level_db <= p->primary_db &&
+    int rising = !voiced && wide_snr_db >= ONSET_SNR_DB && level_db <= p->primary_db + 0.5f * p->p.near_db &&
                  level_db >= p->primary_db - p->p.near_db - ONSET_EXTRA_DB;
     p->onset_run = rising ? p->onset_run + 1 : 0;
     // Steady noise at speech level is not a word onset: after one early opening, wait for a voice or a quiet gap.
@@ -406,12 +426,15 @@ static void process_hop(processor_t* p, float* out) {
     if (far) {
         p->near_run = 0;
         p->last_far = p->frame;
+        if (++p->far_len >= FAR_LONG_HOPS) p->last_far_long = p->frame;
         if (was_trk == TRK_NONE) p->last_onset = -1000000;
         p->far_gain = 1.0f / (1.0f + expf((p->far_gap - p->p.near_db) / NEAR_WIDTH_DB));
         // After 20 s of far speech with no near speech the talker may have moved back; let the level come down.
         if (++p->far_since_near > RECOVER_FAR_HOPS) p->primary_db -= RECOVER_STEP_DB;
-    } else if (voiced || p->frame - p->last_voiced > FAR_FORGET) {
+    } else if (voiced || p->frame - p->last_voiced > (p->frame - p->last_far_long <= FAR_FORGET ? FAR_FORGET : TRK_FORGET)) {
+        // Only a far utterance of some length holds its verdict; a quiet syllable of the near talker does not.
         p->far_gain = 1.0f;
+        p->far_len = 0;
     }
     if (voiced) {
         p->last_voiced = p->frame;
@@ -428,8 +451,10 @@ static void process_hop(processor_t* p, float* out) {
     p->far_run = far && p->far_gain < 0.5f ? p->far_run + 1 : 0;
     if (p->far_run >= FAR_RUN && p->frame - p->last_active <= (long)(p->p.lookahead_hops + p->hang_hops))
         p->last_active = p->frame - p->p.lookahead_hops - p->hang_hops - 1;
+    // The gain falls fast and rises slowly, and a voiced frame never leaves more than LEVEL_HEADROOM_DB over the target.
     float ref_step = p->primary_db - p->level_ref;
-    p->level_ref += ref_step > LEVEL_SLEW_DB ? LEVEL_SLEW_DB : ref_step < -LEVEL_SLEW_DB ? -LEVEL_SLEW_DB : ref_step;
+    p->level_ref += ref_step > LEVEL_SLEW_DB ? LEVEL_SLEW_DB : ref_step < -LEVEL_SLEW_DOWN_DB ? -LEVEL_SLEW_DOWN_DB : ref_step;
+    if (voiced && level_db - LEVEL_HEADROOM_DB > p->level_ref) p->level_ref = level_db - LEVEL_HEADROOM_DB;
 
     float frame_gain = 1.0f;
     if (p->p.ceiling && !voiced && p->have_level) {
