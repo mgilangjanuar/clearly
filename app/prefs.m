@@ -2,10 +2,8 @@
 
 #include <math.h>
 
-#include "../cli/tuning.h"
-
 NSString* const kPrefRunning = @"running";
-NSString* const kPrefExtract = @"extract";
+NSString* const kPrefExtract = @"nearMask";
 NSString* const kPrefAdvanced = @"showAdvanced";
 
 static tuning_t kTuning[TUNING_COUNT];

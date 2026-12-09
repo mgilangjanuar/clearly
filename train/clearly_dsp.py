@@ -35,7 +35,7 @@ def lib():
     if _lib is None:
         _lib = ctypes.CDLL(str(_LIB_PATH))
         _lib.processor_create.restype = ctypes.c_void_p
-        _lib.processor_create.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        _lib.processor_create.argtypes = [ctypes.c_void_p]
         _lib.processor_destroy.argtypes = [ctypes.c_void_p]
         _lib.processor_set_frame_cb.argtypes = [ctypes.c_void_p, _CB, ctypes.c_void_p]
         _lib.processor_process.restype = ctypes.c_int
@@ -51,14 +51,14 @@ def lib():
 
 
 def analyze(x):
-    """Runs the C processor (no speakers) over 48 kHz mono float32 audio.
+    """Runs the C processor over 48 kHz mono float32 audio.
 
     Returns per-hop arrays: noisy power, denoised power (both [T, BINS]), voiced [T], level_db [T].
     """
     L = lib()
     params = ctypes.create_string_buffer(256)
     L.proc_params_default(params)
-    p = L.processor_create(params, None)
+    p = L.processor_create(params)
     noisy, clean, voiced, level = [], [], [], []
 
     def on_frame(_ctx, fp):

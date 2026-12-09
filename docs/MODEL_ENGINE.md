@@ -1,8 +1,14 @@
 # Model engine: one network instead of the gate
 
+Note: the pipeline no longer uses a voice profile. Clearly now keeps the voice
+nearest the mic, see [HOW_IT_WORKS.md](HOW_IT_WORKS.md). The results in this
+file come from the earlier network that was conditioned on a voice embedding of
+an enrolled voice. They are kept as an experiment record.
+
 Status: on hold. Steps 1 and 3 ran; neither gets close to the silence a model
 engine needs, so the gate pipeline in [HOW_IT_WORKS.md](HOW_IT_WORKS.md) stays.
-The larger network from step 3 now ships as the extractor inside it.
+The larger network from step 3 was the extractor inside it until the near mask
+of [EXTRACT.md](EXTRACT.md) replaced it.
 
 ## Goal
 

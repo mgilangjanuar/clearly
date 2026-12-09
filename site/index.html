@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Clearly</title>
-<meta name="description" content="A virtual microphone for macOS that passes only your voice. Free for non-commercial use, built from scratch in C.">
+<meta name="description" content="A virtual microphone for macOS that keeps the voice nearest your mic. Free for non-commercial use, built from scratch in C.">
 <meta property="og:title" content="Clearly">
-<meta property="og:description" content="A virtual microphone for macOS that passes only your voice.">
+<meta property="og:description" content="A virtual microphone for macOS that keeps the voice nearest your mic.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -168,8 +168,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: 
     <div class="wrap hero-grid">
       <div>
         <p class="label">Virtual microphone for macOS</p>
-        <h1 style="margin-top:16px">Only <span>your voice</span> reaches the meeting.</h1>
-        <p class="lede">Clearly sits between your real mic and Zoom, Meet, Teams or Slack. It removes fans, keyboards, dogs, the TV and every person in the room who isn't you.</p>
+        <h1 style="margin-top:16px">Only <span>the voice at your mic</span> reaches the meeting.</h1>
+        <p class="lede">Clearly sits between your real mic and Zoom, Meet, Teams or Slack. It keeps the person closest to the mic and turns down fans, keyboards, dogs and the voices further back in the room.</p>
         <div class="actions">
           <a class="btn primary" href="#install">Install with Homebrew</a>
           <a class="btn" href="https://github.com/mgilangjanuar/clearly">View the source</a>
@@ -177,7 +177,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: 
         <p class="meta" style="margin-top:18px">macOS 13+ · Apple silicon and Intel · runs on your Mac, no cloud</p>
       </div>
 
-      <figure class="scope" aria-label="Animated example: the raw mic signal contains noise, typing and another voice; the Clearly Microphone output contains only your speech.">
+      <figure class="scope" aria-label="Animated example: the raw mic signal contains noise, typing and a voice further from the mic. The Clearly Microphone output contains only the speech at the mic.">
         <div class="trace">
           <div class="trace-head"><b>RØDE NT-USB Mini</b><span class="tag">what your mic hears</span></div>
           <canvas id="in" height="96"></canvas>
@@ -188,7 +188,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: 
         </div>
         <figcaption class="legend">
           <span><i style="background:var(--accent)"></i>your voice</span>
-          <span><i style="background:var(--noise)"></i>typing, fan, another voice</span>
+          <span><i style="background:var(--noise)"></i>typing, fan, a voice across the room</span>
           <span>−45 dB when you're not talking</span>
         </figcaption>
       </figure>
@@ -199,16 +199,17 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: 
     <div class="wrap">
       <div class="section-head">
         <p class="label">What it does</p>
-        <h2>A noise filter that knows who is talking.</h2>
-        <p>Most noise filters stop at steady background sound. Clearly also checks the voice against a profile it learned from you, so a colleague at the next desk is removed too.</p>
+        <h2>A noise filter that knows who is close.</h2>
+        <p>Most noise filters stop at steady background sound. Clearly also follows how loud the nearest talker is at the mic. A voice much quieter than that comes from further away, so Clearly turns it down too.</p>
       </div>
       <div class="features">
-        <div class="feature"><h3>Learns your voice in a minute</h3><p>Read a short passage for about 60 seconds. Add a few more recordings in different moods to make the profile stronger.</p></div>
-        <div class="feature"><h3>Share the mic on purpose</h3><p>Enroll a co-host and allow you both. Enroll the TV or a housemate and Clearly rejects them actively.</p></div>
+        <div class="feature"><h3>No setup</h3><p>Pick your mic and start talking. Clearly learns your speaking level in about a second of speech and remembers it for each mic.</p></div>
+        <div class="feature"><h3>No voice data stored</h3><p>Clearly keeps no recordings and no model of your voice. It stores one number for each mic: how loud the nearest voice is.</p></div>
+        <div class="feature"><h3>A co-host at your mic works</h3><p>Two people at about the same distance from the mic both pass, with no setting to change.</p></div>
         <div class="feature"><h3>Works in every call app</h3><p>Pick <em>Clearly Microphone</em> like any other input. Your physical mic stays your choice, USB or built-in.</p></div>
-        <div class="feature"><h3>Nothing leaves your Mac</h3><p>All processing runs locally in about 90 ms. No account, no upload, no ML runtime, no third-party code.</p></div>
+        <div class="feature"><h3>Nothing leaves your Mac</h3><p>All processing runs locally and adds about 110 ms. No account, no upload, no ML runtime, no third-party code.</p></div>
         <div class="feature"><h3>Menu bar app and CLI</h3><p>Turn it on with ⌘T, watch a live graph of what passes, tune it with sliders, or script it from the terminal.</p></div>
-        <div class="feature"><h3>Test before the call</h3><p><code>clearly web</code> opens a local page with a match meter and raw vs processed playback.</p></div>
+        <div class="feature"><h3>Test before the call</h3><p><code>clearly web</code> opens a local page with a near meter and raw vs processed playback.</p></div>
       </div>
     </div>
   </section>
@@ -218,16 +219,15 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: 
       <div class="section-head">
         <p class="label">How it works</p>
         <h2>One block of audio, every 10 ms.</h2>
-        <p>Every stage is hand-written in C against CoreAudio: the HAL driver, FFT, resampler, denoiser, pitch tracker, MFCC and the GMM speaker models. <a href="https://github.com/mgilangjanuar/clearly/blob/main/docs/HOW_IT_WORKS.md">Read the full walkthrough</a>.</p>
+        <p>Every stage is hand-written in C against CoreAudio: the HAL driver, FFT, resampler, denoiser, pitch tracker and the neural mask runtime. <a href="https://github.com/mgilangjanuar/clearly/blob/main/docs/HOW_IT_WORKS.md">Read the full walkthrough</a>.</p>
       </div>
       <ol class="chain">
         <li><div><strong>Resample</strong><span class="d">Pick the channel, convert to 48 kHz, absorb clock drift.</span></div><code>any rate → 48 kHz</code></li>
         <li><div><strong>Remove steady noise</strong><span class="d">High-pass, FFT, then a Wiener gain against a noise estimate. Fans, hum and room tone go.</span></div><code>80 Hz HPF · N=1024</code></li>
         <li><div><strong>Find speech</strong><span class="d">Pitch strength and SNR over three frames; a word's opening consonant opens early.</span></div><code>pitch ≥ 0.6 · SNR ≥ 5 dB</code></li>
-        <li><div><strong>Check distance</strong><span class="d">Voices far below your speaking level count as background.</span></div><code>--near 12 dB</code></li>
-        <li><div><strong>Check the voice</strong><span class="d">24 MFCC, deltas and pitch scored against every enrolled profile.</span></div><code>GMM score</code></li>
-        <li><div><strong>Pass or hold back</strong><span class="d">Opens a little early, holds after you stop, clamps loud non-speech.</span></div><code>32 ms · 300 ms · −45 dB</code></li>
-        <li><div><strong>Loop into the mic</strong><span class="d">A limiter, then the driver presents the result as Clearly Microphone.</span></div><code>~90 ms total</code></li>
+        <li><div><strong>Near or far</strong><span class="d">Clearly tracks the speaking level of the nearest talker. Voices far below it count as background.</span></div><code>--near 12 dB</code></li>
+        <li><div><strong>Pass or hold back</strong><span class="d">Opens a little early, holds after you stop, clamps loud non-speech.</span></div><code>53 ms · 300 ms · −45 dB</code></li>
+        <li><div><strong>Loop into the mic</strong><span class="d">A limiter, then the driver presents the result as Clearly Microphone.</span></div><code>~110 ms total</code></li>
       </ol>
     </div>
   </section>
@@ -256,7 +256,7 @@ open "$(brew --prefix clearly)/Clearly.app"</code></pre>
 cd clearly
 make && sudo make install
 make install-app
-clearly enroll --name me</code></pre>
+clearly use "RØDE NT-USB Mini"</code></pre>
         </div>
       </div>
       <p class="note" style="margin-top:28px">Restarting Core Audio drops sound in every app for a second, so don't install during a call. Then choose <strong>Clearly Microphone</strong> as the mic in your meeting app.</p>

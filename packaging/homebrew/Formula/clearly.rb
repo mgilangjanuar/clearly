@@ -1,5 +1,5 @@
 class Clearly < Formula
-  desc "Virtual microphone for macOS that passes only your voice"
+  desc "Virtual microphone for macOS that passes only the voice nearest the mic"
   homepage "https://github.com/mgilangjanuar/clearly"
   url "https://github.com/mgilangjanuar/clearly/archive/refs/tags/v0.1.0.tar.gz"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
@@ -25,8 +25,9 @@ class Clearly < Formula
       or copy it to /Applications:
         cp -R #{opt_prefix}/Clearly.app /Applications/
 
-      Then enroll your voice and pick "Clearly Microphone" in your meeting app:
-        clearly enroll --name me
+      Then pick your mic and choose "Clearly Microphone" in your meeting app.
+      No other setup is needed:
+        clearly use "<mic name>"
 
       Uninstall the driver before `brew uninstall clearly`:
         sudo rm -rf /Library/Audio/Plug-Ins/HAL/ClearlyMic.driver && sudo killall coreaudiod

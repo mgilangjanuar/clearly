@@ -6,11 +6,11 @@ DRIVER  := $(BUILD)/ClearlyMic.driver
 HAL_DIR := /Library/Audio/Plug-Ins/HAL
 APP     := $(BUILD)/Clearly.app
 
-DSP_SRC := dsp/fft.c dsp/resampler.c dsp/features.c dsp/gmm.c dsp/voiceprint.c dsp/processor.c dsp/extract.c
+DSP_SRC := dsp/fft.c dsp/resampler.c dsp/features.c dsp/processor.c dsp/extract.c
 WEIGHTS := $(BUILD)/extract_weights.h
 CLI_SRC := cli/main.c cli/common.c cli/web.c cli/devices.c cli/engine.c cli/wav.c cli/config.c cli/tuning.c
 FRAMEWORKS := -framework CoreAudio -framework CoreFoundation
-APP_SRC := app/main.m app/graph.m app/enroll.m app/settings.m app/prefs.m
+APP_SRC := app/main.m app/graph.m app/settings.m app/prefs.m
 APP_LIB_SRC := $(DSP_SRC) cli/common.c cli/devices.c cli/engine.c cli/wav.c cli/config.c cli/tuning.c
 APP_FRAMEWORKS := $(FRAMEWORKS) -framework AppKit -framework AVFoundation -framework ServiceManagement -framework UniformTypeIdentifiers
 
@@ -69,7 +69,7 @@ $(BUILD)/libclearly_dsp.dylib: $(DSP_SRC) $(wildcard dsp/*.h) $(WEIGHTS)
 test: $(BUILD)/test_dsp
 	./$(BUILD)/test_dsp
 
-e2e: cli
+e2e: $(WEIGHTS)
 	./tests/e2e.sh
 
 web: cli
