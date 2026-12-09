@@ -2,7 +2,7 @@ class Clearly < Formula
   desc "Virtual microphone for macOS that passes only the voice nearest the mic"
   homepage "https://github.com/mgilangjanuar/clearly"
   url "https://github.com/mgilangjanuar/clearly/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "30ea0960b6a0aca1d1f0175a2e51f2d9319d1a26d211e0e397b6bef05c3b23bd"
   license "CC-BY-NC-SA-4.0"
   head "https://github.com/mgilangjanuar/clearly.git", branch: "main"
 
