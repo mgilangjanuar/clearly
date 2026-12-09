@@ -29,7 +29,6 @@
 #define MAX_BODY (8u << 20)
 #define CLIP_SECONDS 60
 #define IDLE_TIMEOUT 15.0
-#define MIN_SPEECH 8.0
 
 typedef struct {
     char method[8];
@@ -47,25 +46,18 @@ typedef struct {
     size_t n, cap;
 } sb_t;
 
-enum { MODE_NONE, MODE_ENROLL, MODE_TEST };
+enum { MODE_NONE, MODE_TEST };
 
 typedef struct {
     int mode;
     int browser;
-    char name[32];
     char device[256];
     double seconds;
     double started;
     double last_seen;
     double fed_seconds;
     double rate;
-    float strictness;
-    int add;
     processor_t* proc;
-    speakers_t spk;
-    int has_spk;
-    collector_t col;
-    int has_col;
     engine_t* eng;
     resampler_t* rs;
 } session_t;
@@ -301,8 +293,6 @@ static void test_tap(void* ctx, const float* in, int n_in, const float* out, int
 static void session_teardown(void) {
     if (S.eng) engine_stop(S.eng);
     if (S.proc) processor_destroy(S.proc);
-    if (S.has_col) collector_free(&S.col);
-    if (S.has_spk) free_speakers(&S.spk);
     resampler_destroy(S.rs);
     memset(&S, 0, sizeof(S));
 }
@@ -374,27 +364,7 @@ static void api_state(int fd) {
         sb_printf(&b, ",\"channels\":%d,\"rate\":%.0f,\"default\":%s}", list[i].in_ch, list[i].rate,
                   list[i].id == def ? "true" : "false");
     }
-    sb_printf(&b, "],\"voices\":[");
-    speakers_t spk;
-    load_speakers(&spk, NULL, 0);
-    for (int i = 0; i < spk.n; i++) {
-        sb_printf(&b, "%s{\"name\":", i ? "," : "");
-        sb_str(&b, spk.voices[i].name);
-        sb_printf(&b, ",\"allowed\":%s,\"speech\":%.1f,\"recordings\":%d,\"device\":", spk.allowed[i] ? "true" : "false",
-                  spk.voices[i].speech_seconds, voice_recordings(spk.voices[i].name));
-        sb_str(&b, spk.voices[i].device);
-        sb_printf(&b, "}");
-    }
-    free_speakers(&spk);
-    sb_printf(&b, "],\"allow\":");
-    sb_str(&b, cfg.allow);
-    sb_printf(&b, ",\"passages\":[");
-    for (int i = 0; i < ENROLL_PASSAGES; i++) {
-        sb_printf(&b, "%s", i ? "," : "");
-        sb_str(&b, kEnrollPassages[i]);
-    }
-    sb_printf(&b, "]");
-    sb_printf(&b, ",\"min_speech\":%.0f}", MIN_SPEECH);
+    sb_printf(&b, "],\"voices_data\":%s}", voices_data_exists() ? "true" : "false");
     respond_json(fd, 200, &b);
     free(b.p);
 }
@@ -406,19 +376,18 @@ static void api_session(int fd) {
     if (S.mode) {
         proc_stats_t* st = processor_stats(S.proc);
         double elapsed = S.browser ? S.fed_seconds : now_s() - S.started;
-        sb_printf(&b, ",\"mode\":\"%s\",\"source\":\"%s\",\"name\":", S.mode == MODE_ENROLL ? "enroll" : "test",
-                  S.browser ? "browser" : "device");
-        sb_str(&b, S.name);
-        sb_printf(&b, ",\"device\":");
+        sb_printf(&b, ",\"mode\":\"test\",\"source\":\"%s\",\"device\":", S.browser ? "browser" : "device");
         sb_str(&b, S.device);
         sb_printf(&b,
                   ",\"elapsed\":%.2f,\"target\":%.0f,\"level\":%.1f,\"out\":%.1f,\"snr\":%.1f,\"voicing\":%.2f,"
-                  "\"voiced\":%s,\"match\":%.2f,\"gate\":%s,\"speech\":%.2f,\"speaker_check\":%s",
+                  "\"voiced\":%s,\"far\":%s,\"near\":%.2f,\"gate\":%s,\"primary\":",
                   elapsed, S.seconds, finite_or(atomic_load(&st->in_db), -120), finite_or(atomic_load(&st->out_db), -120),
                   finite_or(atomic_load(&st->snr_db), 0), finite_or(atomic_load(&st->voicing), 0),
-                  atomic_load(&st->voiced) ? "true" : "false", finite_or(atomic_load(&st->speaker), 0),
-                  atomic_load(&st->gate_open) ? "true" : "false", S.has_col ? collector_speech_seconds(&S.col) : 0.0,
-                  S.has_spk && speakers_any_allowed(&S.spk) ? "true" : "false");
+                  atomic_load(&st->voiced) ? "true" : "false", atomic_load(&st->far) ? "true" : "false",
+                  finite_or(atomic_load(&st->near), 1), atomic_load(&st->gate_open) ? "true" : "false");
+        float prim = atomic_load(&st->primary_db);
+        if (isfinite(prim)) sb_printf(&b, "%.1f", prim);
+        else sb_printf(&b, "null");
         if (S.eng && atomic_load(&engine_stats(S.eng)->device_changed)) sb_printf(&b, ",\"device_changed\":true");
     }
     sb_printf(&b, "}");
@@ -452,94 +421,43 @@ static void api_input(int fd, const req_t* r) {
     respond(fd, 200, "application/json", "{\"ok\":true}", 11);
 }
 
-static void api_allow(int fd, const req_t* r) {
-    char names[512];
-    query_get(r->query, "names", names, sizeof(names));
-    if (names[0]) {
-        speakers_t spk;
-        load_speakers(&spk, names, 0);
-        int any = speakers_any_allowed(&spk);
-        free_speakers(&spk);
-        if (!any) {
-            respond_error(fd, 400, "allow at least one enrolled voice");
-            return;
-        }
-    }
-    config_t cfg;
-    config_load(&cfg);
-    snprintf(cfg.allow, sizeof(cfg.allow), "%s", names);
-    config_save(&cfg);
-    respond(fd, 200, "application/json", "{\"ok\":true}", 11);
-}
-
-static void api_forget(int fd, const req_t* r) {
-    char name[64];
-    query_get(r->query, "name", name, sizeof(name));
-    if (!valid_name(name)) {
-        respond_error(fd, 400, "bad voice name");
-        return;
-    }
-    if (voice_forget(name) != 0) {
-        respond_error(fd, 404, "no such voice");
+static void api_voices_delete(int fd) {
+    if (voices_data_delete() != 0) {
+        respond_error(fd, 500, "could not delete the saved voice data");
         return;
     }
     respond(fd, 200, "application/json", "{\"ok\":true}", 11);
 }
 
 static void api_start(int fd, const req_t* r) {
-    char mode[16], source[16], name[64], v[64], label[256];
+    char mode[16], source[16], v[64], label[256];
     query_get(r->query, "mode", mode, sizeof(mode));
     query_get(r->query, "source", source, sizeof(source));
+    if (strcmp(mode, "test")) {
+        respond_error(fd, 400, "mode must be test");
+        return;
+    }
     session_teardown();
     S.browser = !strcmp(source, "browser");
+    S.mode = MODE_TEST;
+    S.seconds = 600;
     char err[256] = "";
-    if (!strcmp(mode, "enroll")) {
-        query_get(r->query, "name", name, sizeof(name));
-        if (!valid_name(name)) {
-            respond_error(fd, 400, "name must be 1-31 letters, digits, - or _");
-            return;
-        }
-        S.mode = MODE_ENROLL;
-        snprintf(S.name, sizeof(S.name), "%s", name);
-        S.add = query_get(r->query, "add", v, sizeof(v)) && !strcmp(v, "1");
-        S.seconds = query_get(r->query, "seconds", v, sizeof(v)) ? atof(v) : 60;
-        if (S.seconds < 15) S.seconds = 15;
-        if (S.seconds > 180) S.seconds = 180;
-        S.proc = enroll_processor_create();
-        if (collector_init(&S.col, S.seconds + 10) != 0) {
-            session_teardown();
-            respond_error(fd, 500, "out of memory");
-            return;
-        }
-        S.has_col = 1;
-        processor_set_frame_cb(S.proc, collect_frame, &S.col);
-    } else if (!strcmp(mode, "test")) {
-        S.mode = MODE_TEST;
-        S.seconds = 600;
-        load_speakers(&S.spk, NULL, 0);
-        S.has_spk = 1;
-        proc_params_t pp;
-        proc_params_default(&pp);
-        float tv[TUNING_COUNT];
-        tuning_defaults(tv);
-        for (int i = 0; i < TUNING_COUNT; i++)
-            if (query_get(r->query, kTunings[i].key, v, sizeof(v))) tv[i] = (float)atof(v);
-        tuning_apply(tv, &pp);
-        S.strictness = pp.threshold_offset;
-        if (query_get(r->query, "extract", v, sizeof(v))) pp.extract = !strcmp(v, "1");
-        S.proc = processor_create(&pp, &S.spk);
+    proc_params_t pp;
+    proc_params_default(&pp);
+    float tv[TUNING_COUNT];
+    tuning_defaults(tv);
+    for (int i = 0; i < TUNING_COUNT; i++)
+        if (query_get(r->query, kTunings[i].key, v, sizeof(v))) tv[i] = (float)atof(v);
+    tuning_apply(tv, &pp);
+    if (query_get(r->query, "extract", v, sizeof(v))) pp.extract = !strcmp(v, "1");
+    clips_reset();
+    C.cap = CLIP_SECONDS * PROC_RATE;
+    C.in = calloc((size_t)C.cap, sizeof(float));
+    C.out = calloc((size_t)C.cap, sizeof(float));
+    if (!C.in || !C.out) {
         clips_reset();
-        C.cap = CLIP_SECONDS * PROC_RATE;
-        C.in = calloc((size_t)C.cap, sizeof(float));
-        C.out = calloc((size_t)C.cap, sizeof(float));
-        if (!C.in || !C.out) {
-            clips_reset();
-            session_teardown();
-            respond_error(fd, 500, "out of memory");
-            return;
-        }
-    } else {
-        respond_error(fd, 400, "mode must be enroll or test");
+        session_teardown();
+        respond_error(fd, 500, "out of memory");
         return;
     }
 
@@ -553,6 +471,7 @@ static void api_start(int fd, const req_t* r) {
         if (S.rate != PROC_RATE) S.rs = resampler_create(S.rate, PROC_RATE, 4096);
         query_get(r->query, "label", label, sizeof(label));
         snprintf(S.device, sizeof(S.device), "browser:%s", label[0] ? label : "default mic");
+        S.proc = processor_create(&pp);
     } else {
         config_t cfg;
         config_load(&cfg);
@@ -565,10 +484,10 @@ static void api_start(int fd, const req_t* r) {
         dev_info_t info;
         devices_info(in, &info);
         snprintf(S.device, sizeof(S.device), "%s", info.name);
-        engine_cfg_t ec = {.in_dev = in,
-                           .channel = cfg.channel >= 1 ? cfg.channel - 1 : -1,
-                           .proc = S.proc,
-                           .tap = S.mode == MODE_TEST ? test_tap : NULL};
+        level_load(&pp, info.uid);
+        S.proc = processor_create(&pp);
+        engine_cfg_t ec = {
+            .in_dev = in, .channel = cfg.channel >= 1 ? cfg.channel - 1 : -1, .proc = S.proc, .tap = test_tap};
         S.eng = engine_start(&ec, err, sizeof(err));
         if (!S.eng) {
             session_teardown();
@@ -577,7 +496,7 @@ static void api_start(int fd, const req_t* r) {
         }
     }
     S.started = S.last_seen = now_s();
-    fprintf(stderr, "session: %s from %s\n", S.mode == MODE_ENROLL ? "enroll" : "test", S.device);
+    fprintf(stderr, "session: test from %s\n", S.device);
     sb_t b = {0};
     sb_printf(&b, "{\"ok\":true,\"device\":");
     sb_str(&b, S.device);
@@ -603,7 +522,7 @@ static void api_chunk(int fd, const req_t* r) {
             in48 = g_rs_buf;
         }
         int got = processor_process(S.proc, in48, m, g_out_buf, (int)(sizeof(g_out_buf) / sizeof(float)));
-        if (S.mode == MODE_TEST) test_tap(NULL, in48, m, g_out_buf, got);
+        test_tap(NULL, in48, m, g_out_buf, got);
     }
     S.fed_seconds += n / S.rate;
     respond(fd, 200, "application/json", "{\"ok\":true}", 11);
@@ -618,36 +537,9 @@ static void api_stop(int fd, int save) {
         engine_stop(S.eng);
         S.eng = NULL;
     }
-    if (S.mode == MODE_TEST) {
-        C.ready = save && C.in_w > 0;
-        session_teardown();
-        respond(fd, 200, "application/json", "{\"ok\":true}", 11);
-        return;
-    }
-    if (!save) {
-        session_teardown();
-        respond(fd, 200, "application/json", "{\"ok\":true}", 11);
-        return;
-    }
-    voice_report_t rep;
-    char path[1400], err[256];
-    fprintf(stderr, "training \"%s\" on %d frames...\n", S.name, S.col.frames);
-    int recs = 0;
-    int rc = enroll_train_save(&S.col, S.name, S.device, S.add, &rep, &recs, path, sizeof(path), err, sizeof(err));
-    sb_t b = {0};
-    if (rc != 0) {
-        session_teardown();
-        respond_error(fd, 400, err);
-        return;
-    }
-    fprintf(stderr, "saved %s (speech %.1f s, EER %.1f%%)\n", path, rep.speech_seconds, rep.eer * 100);
-    sb_printf(&b, "{\"ok\":true,\"name\":");
-    sb_str(&b, S.name);
-    sb_printf(&b, ",\"speech\":%.1f,\"user_margin\":%.2f,\"impostor_margin\":%.2f,\"eer\":%.4f,\"recordings\":%d}",
-              rep.speech_seconds, rep.user_mean, rep.imp_mean, rep.eer, recs);
+    C.ready = save && C.in_w > 0;
     session_teardown();
-    respond_json(fd, 200, &b);
-    free(b.p);
+    respond(fd, 200, "application/json", "{\"ok\":true}", 11);
 }
 
 static void put16(unsigned char* p, unsigned v) {
@@ -719,8 +611,7 @@ static void handle(int fd) {
     else if (get && !strcmp(r.path, "/api/session")) api_session(fd);
     else if (get && !strcmp(r.path, "/api/clip")) api_clip(fd, &r);
     else if (post && !strcmp(r.path, "/api/input")) api_input(fd, &r);
-    else if (post && !strcmp(r.path, "/api/allow")) api_allow(fd, &r);
-    else if (post && !strcmp(r.path, "/api/forget")) api_forget(fd, &r);
+    else if (post && !strcmp(r.path, "/api/voices/delete")) api_voices_delete(fd);
     else if (post && !strcmp(r.path, "/api/session/start")) api_start(fd, &r);
     else if (post && !strcmp(r.path, "/api/session/chunk")) api_chunk(fd, &r);
     else if (post && !strcmp(r.path, "/api/session/stop")) api_stop(fd, 1);
