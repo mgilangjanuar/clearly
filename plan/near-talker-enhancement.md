@@ -1,6 +1,7 @@
 # Near-talker enhancement: replace the enrolled voice with the voice nearest the mic
 
-Status: proposal, ready for developer handoff. Date: 2026-12-09.
+Status: implemented: phases 1 and 4; phase 3 code in place, trained weights pending
+measurement; phase 0 real recordings and phase 2 not done. Date: 2026-12-09.
 
 ## 1. Summary
 
@@ -20,7 +21,8 @@ reverberation cues second, and pass the sound when the two cues do not agree.
 
 ### 2.1 What the current design does
 
-Reference: `docs/HOW_IT_WORKS.md`, `docs/VOICEPRINT.md`, `docs/EXTRACT.md`.
+Reference: the versions of `docs/HOW_IT_WORKS.md`, `docs/VOICEPRINT.md` and
+`docs/EXTRACT.md` before phase 4. Phase 4 deleted `docs/VOICEPRINT.md`.
 
 1. Wiener denoiser removes steady noise.
 2. A speech detector finds voiced frames.
@@ -143,22 +145,33 @@ Added delay stays at about 110 ms.
 
 ### 5.2 Primary level tracker
 
-Replaces `author_db`, `track_level` and the profile `level_db`.
+As built. Replaces `author_db` and the profile `level_db`. Times assume the
+10.7 ms hop (93.75 hops in each second).
 
-- Input: `level_db` of each voiced frame (3 voiced frames in a row, as today).
-- Keep a histogram of these levels for the last 30 s of voiced speech, 1 dB
-  bins, with exponential forgetting.
-- Primary level = 80th percentile of the histogram. A percentile ignores short
-  shouts and laughter better than a peak tracker.
-- Start: use the level saved for this input device in `~/.clearly/config`
-  (`level.<uid>=`). With no saved level, pass all speech until 1 s of voiced
-  speech exists, then use the histogram.
-- Rise limit: 6 dB for each second of voiced speech, so one loud far burst does
-  not move the level.
-- Fall: a far frame never lowers the level directly. If no near frame comes for
-  20 s while far speech continues, lower the level by 1 dB for each second of
-  far speech. This recovers when the user moves back from the mic.
-- Save the level for the device when the engine stops.
+- Input: `level_db` of each voiced frame (3 voiced frames in a row, as before).
+  Only near frames feed the tracker. A frame inside an open far or tail
+  utterance (5.3) does not feed it.
+- Quantile tracker, not a histogram: each near voiced frame moves the level up
+  by `0.8 · s` when the frame is louder, or down by `0.2 · s` when it is
+  quieter, with `s` = 0.08 dB. The level settles where 80% of near voiced
+  frames are below it (`LEVEL_QUANTILE`).
+- Rise limit: 0.064 dB for each voiced frame, about 6 dB for each second of
+  voiced speech. For the first 150 tracked frames (about 1.6 s), `s` is 4 times
+  larger, so the level settles quickly. The level falls at about 1.5 dB for
+  each second (6 dB in the first 1.6 s).
+- Start with no saved level: all speech passes for 94 voiced frames (about
+  1 s). The level is then the 80th percentile of those frames.
+- Start with a saved level (`~/.clearly/config`, `level.<uid>=`): the level is
+  used at once. 10 near voiced frames confirm it. If 280 voiced frames (about
+  3 s) come with no confirmation, the level is set again to the 80th percentile
+  of the last 94 voiced frames (about 1 s).
+- Fall on far speech: a far frame never lowers the level directly. After 1875
+  far voiced frames (20 s) with no near voiced frame, the level falls 1 dB for
+  each second of far speech. This recovers when the user moves back from the
+  mic.
+- The leveler reference follows the level at most 1 dB for each hop.
+- Save: `level_save()` writes the level for the device. The config keeps the
+  last 8 devices.
 
 Known weak case: a far colleague talks first in a new session on a new mic.
 That voice passes until the user speaks. The saved level removes this case
@@ -166,20 +179,38 @@ after the first session.
 
 ### 5.3 Near/far decision
 
-For each voiced frame:
+As built. For each voiced frame:
 
 ```
-gap  = primary_level − level_db
-near = 1 / (1 + exp((gap − near_db) / 2))        # smooth, 2 dB wide
+gap = primary_level − level_db
 ```
 
-- `near` replaces `match` and `far_gain` in the pass level.
-- Hysteresis: the decision uses the mean gap of the current utterance (the same
-  window that `belief` uses today), so one quiet syllable does not close the
-  gate. A new utterance after a pause of 300 ms or more starts a new mean.
-- Phase 2 adds a distance score from the cues in 3.1. The frame is far only
-  when the level gap says far and the distance score does not say near. When
-  the two do not agree, the frame passes.
+- The rule runs only when `--near` is more than 0 and the level is confirmed or
+  saved.
+- A far-utterance tracker, not an utterance mean. It has three states: none,
+  tail and far.
+  - None, and `gap > near_db`: if a near voiced frame came in the last 2 hops,
+    the frame starts a tail utterance (a word that trails off) with a smoothed
+    gap of 0. Otherwise it starts a far utterance with a smoothed gap of
+    `near_db + 4` dB.
+  - Tail, and `gap ≤ near_db`: back to none.
+  - In tail or far: `smoothed += 0.15 · (gap − smoothed)`. A smoothed gap above
+    `near_db` makes the utterance far. When the smoothed gap closes, far goes
+    back to none, and tail stays tail.
+  - The tracker goes back to none after 30 hops (about 320 ms) with no voiced
+    frame.
+- Pass level of a far frame: `1 / (1 + exp((smoothed − near_db) / 2))`, a smooth
+  curve 2 dB wide. It is always under 0.5. Other speech frames pass at 1.
+- Hold: the far pass level stays for 280 hops (about 3 s) after the last voiced
+  frame, so the next far word does not leak at its first consonant. A word
+  onset at near level resets it to 1. A near voiced word also clears the
+  lookahead, so its start is not lowered.
+- Four far frames in a row with a pass level under 0.5 end the hangover.
+- `proc_stats_t.near` is the far pass level on far frames and 1 on other speech.
+  The floor and the guard of the mask (5.4) follow it.
+- Phase 2 (not done) adds a distance score from the cues in 3.1. The frame is far
+  only when the level gap says far and the distance score does not say near.
+  When the two do not agree, the frame passes.
 
 ### 5.4 Near mask network
 
@@ -249,8 +280,8 @@ Without this, no later phase can be judged.
     too, so a mix with known parts can be made.
 - [ ] Store the clips outside git. Write the path and the scene list in
       `tests/README.md`.
-- [ ] Add `clearly eval <dir>`: run `process` on each clip and print the
-      metrics of section 7 as one table.
+- [x] Add `clearly eval`. As built: `clearly eval <near.wav> <far.wav> [--gap DB]`
+      mixes one near and one far recording, not a directory of clips.
 - [ ] Run the current build (enrolled, default settings) and `--no-speaker`.
       Save both tables as the baseline.
 - [ ] Measure the level gap between near and far talkers for each mic and room.
@@ -260,14 +291,15 @@ Exit: baseline table in the repository, level gaps known.
 
 ### Phase 1: near-talker mode without a new model (3 to 4 days)
 
-- [ ] `dsp/processor.c`: add the primary level tracker (5.2) and the level-gap
-      decision (5.3) behind `proc_params_t.mode` (`MODE_NEAR`, `MODE_ENROLLED`).
-- [ ] Mask in `MODE_NEAR`: off. The embedding-conditioned mask needs a profile.
-- [ ] Leveler and ceiling read the primary level.
-- [ ] `cli/config.*`: save and load the level for each input device.
-- [ ] `cli/main.c`: `--mode near|enrolled`. Default stays `enrolled` in this phase.
-- [ ] `proc_stats_t`: add `near` (0 to 1) and `primary_db`. Web test page and
-      app graph show them in place of the match meter in near mode.
+- [x] `dsp/processor.c`: add the primary level tracker (5.2) and the level-gap
+      decision (5.3). As built: no mode switch, because phase 4 removed the
+      enrolled mode.
+- [x] ~~Mask in `MODE_NEAR`: off.~~ Not needed: the phase 3 mask has no embedding.
+- [x] Leveler and ceiling read the primary level.
+- [x] `cli/config.*`: save and load the level for each input device.
+- [x] ~~`cli/main.c`: `--mode near|enrolled`.~~ Not needed: near is the only mode.
+- [x] `proc_stats_t`: add `near` (0 to 1) and `primary_db`. Web test page and
+      app graph show them in place of the match meter.
 - [ ] `tests/test_dsp.c`: tracker tests. Names state the rule, for example
       `test_far_burst_does_not_raise_primary_level`,
       `test_primary_level_recovers_after_lean_back`.
@@ -307,12 +339,13 @@ Each full training run took about 7 hours on an M4 for the current network.
       the current network on the new validation set.
 - [ ] Add validation numbers for each level gap (0 to 6, 6 to 12, over 12 dB)
       and for each RT60 range. One mean number hides the weak cases.
-- [ ] If the fast test gains: add `--arch near` (no embedding, no FiLM), train
-      from scratch on 4 s clips, then fine-tune on 16 s clips.
-- [ ] `train/export.py`, `dsp/extract.c`, `dsp/extract.h`: new layer shapes, API
-      `extract_create`, `extract_step`, `extract_destroy`. New golden file. The
-      `make test` check of C against PyTorch stays.
-- [ ] `dsp/processor.c`: run the mask in near mode. Floor and guard follow `near`.
+- [x] If the fast test gains: add `--arch near` (no embedding, no FiLM), train
+      from scratch on 4 s clips, then fine-tune on 16 s clips. The trained
+      weights are not measured yet.
+- [x] `train/export.py`, `dsp/extract.c`, `dsp/extract.h`: new layer shapes, API
+      `extract_create`, `extract_step`, `extract_destroy`.
+- [ ] New golden file. The `make test` check of C against PyTorch stays.
+- [x] `dsp/processor.c`: run the mask. Floor and guard follow `near`.
 - [ ] Run `clearly eval`. Listen to every clip of scene (d) and scene (g).
 
 Exit: targets 1 and 5 of section 7. If target 1 fails, ship phase 1 or 2
@@ -322,21 +355,22 @@ without the mask and keep the network as an option that is off by default.
 
 Start only after the owner accepts section 2.3.
 
-- [ ] Default mode = near. Remove the items of 5.5 in this order: UI entry
+- [x] Default mode = near. Remove the items of 5.5 in this order: UI entry
       points, CLI commands, DSP code, training code. One commit for each.
-- [ ] `cli/tuning.c`: remove `strictness` and `hold`. Rename the `near` help
+- [x] `cli/tuning.c`: remove `strictness` and `hold`. Rename the `near` help
       text: "Voices this much quieter than the nearest voice count as
-      background." Tune the four presets again on the real set.
-- [ ] App: remove the Voices menu and the enroll window. Add "Delete saved
-      voice data…" under Tools when `~/.clearly/voices` exists.
-- [ ] Web: remove the two sections and three API routes. Update `docs/WEB.md`.
-- [ ] Docs: rewrite `README.md`, `PLAN.md`, `docs/HOW_IT_WORKS.md`,
+      background."
+- [ ] Tune the four presets again on the real set (needs the phase 0 recordings).
+- [x] App: remove the Voices menu and the enroll window. Add "Delete Saved
+      Voice Data…" under Tools when `~/.clearly/voices` exists.
+- [x] Web: remove the two sections and three API routes. Update `docs/WEB.md`.
+- [x] Docs: rewrite `README.md`, `PLAN.md`, `docs/HOW_IT_WORKS.md`,
       `docs/EXTRACT.md`, `docs/APP.md`. Delete `docs/VOICEPRINT.md`. Add one
       line to `docs/MODEL_ENGINE.md` that the gate no longer uses a profile.
-- [ ] `site/index.html`: new copy. The owner approves the tagline.
+- [x] `site/index.html`: new copy. The owner approves the tagline.
 - [ ] `tests/e2e.sh`: remove the enroll steps. Keep the TTS voices as near and
       far talkers.
-- [ ] `packaging/homebrew`: update the printed steps.
+- [x] `packaging/homebrew`: update the printed steps.
 
 Exit: `make test e2e` passes, no file refers to enrollment, a fresh install
 works with zero setup steps after the mic is picked.
