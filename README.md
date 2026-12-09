@@ -1,14 +1,27 @@
 # Clearly
 
-A virtual microphone for macOS that passes only your voice. Meeting apps see
-**Clearly Microphone**. Behind it, Clearly listens to the real mic you pick. It
-removes background noise, keyboard and other loud sounds, and every voice that
-isn't an allowed enrolled speaker.
+A virtual microphone for macOS that keeps the voice nearest the mic. Meeting
+apps see **Clearly Microphone**. Behind it, Clearly listens to the real mic you
+pick. It keeps the person who talks closest to that mic, and it lowers
+everything else: background noise, keyboard and other loud sounds, and voices
+further from the mic. There is no setup step, and Clearly stores no voice
+recordings.
 
 Everything is hand-written in C against Apple system frameworks. No third-party
-code: the HAL driver, FFT, resampler, denoiser, pitch tracker, MFCC and GMM
-speaker models are all from scratch. How it works:
+code: the HAL driver, FFT, resampler, denoiser, pitch tracker and the neural
+mask runtime are all from scratch. How it works:
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). Design and roadmap: [PLAN.md](PLAN.md).
+
+Clearly works best with a headset or a mic within 30 cm of your mouth. A person
+at the same distance from the mic as you passes. See the limits in
+[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md#limits).
+
+## Changed from earlier versions
+
+Earlier versions passed only an enrolled voice. Now there is no enrollment:
+Clearly keeps the voice nearest the mic. Clearly stores no voice recordings now.
+Old versions kept voice data in `~/.clearly/voices`. Clearly does not read it.
+Delete it with `clearly forget-voices`.
 
 ## Install with Homebrew
 
@@ -37,83 +50,72 @@ install during a call. Remove the driver with `sudo make uninstall`.
 make app && open build/Clearly.app   # or: make install-app
 ```
 
-Pick the mic, turn the filter on or off, enroll and allow voices, tune it, open
-it at login, and watch a live graph of what reaches the meeting. See
-[docs/APP.md](docs/APP.md).
+Pick the mic, turn the filter on or off, tune it, open it at login, and watch a
+live graph of what reaches the meeting. See [docs/APP.md](docs/APP.md).
 
 ## Use
 
 ```sh
-build/clearly web                        # http://localhost:3456: pick mic, enroll, test
+build/clearly devices                    # list mics
+build/clearly use "RØDE NT-USB Mini"     # pick the physical mic (id, uid or name)
 build/clearly run                        # stream into "Clearly Microphone"
 ```
 
-The same steps from the terminal:
+Then choose **Clearly Microphone** as the mic in Zoom, Meet, Teams or Slack. The
+first `run` asks for microphone permission for your terminal app.
 
-```sh
-build/clearly devices                    # list mics
-build/clearly use "RØDE NT-USB Mini"     # pick the physical mic (id, uid or name)
-build/clearly enroll --name me           # read the passage for ~60 s
-build/clearly enroll --name me --add     # add another recording with a new text (repeat 2-4 times)
-```
+In the first session on a mic, all speech passes for about 1 s of speech. Then
+Clearly knows your speaking level. It saves that level for each mic and uses it
+at the next start.
 
-The web page also has a live test. It shows a match meter and whether your voice is passing,
-and plays back raw vs processed audio, all without the meeting app. See
+`build/clearly web` opens <http://localhost:3456>. Pick the mic there and run a
+live test. The test shows a near meter and whether your voice is passing, and
+plays back raw against processed audio, all without the meeting app. See
 [docs/WEB.md](docs/WEB.md).
 
-Then choose **Clearly Microphone** as the mic in Zoom, Meet, Teams or Slack. The
-first `run` or `enroll` asks for microphone permission for your terminal app.
+### Other commands
 
-### Multiple voices
-
-- Enroll anyone who may be heard: `clearly enroll --name partner`, or
-  `clearly enroll --name tv --wav clip.wav`.
-- `clearly allow me` passes only you. Every other enrolled voice becomes an
-  explicit negative model.
-- `clearly allow me,cohost` passes both of you.
-- `clearly voices` lists profiles; `clearly forget <name>` deletes one.
-- `clearly score clip.wav` shows how well a recording matches the allowed voices.
-
-A voice that sounds close to yours is rejected reliably only once it is
-enrolled. See [docs/VOICEPRINT.md](docs/VOICEPRINT.md).
+| command | does |
+|---|---|
+| `clearly status` | driver, devices and the selected mic |
+| `clearly process in.wav out.wav` | runs the same chain offline |
+| `clearly eval near.wav far.wav [--gap DB]` | mixes a near and a far recording and measures the result |
+| `clearly forget-voices [--yes]` | deletes `~/.clearly/voices`, left by old versions |
 
 ### Tuning (`run` and `process`)
 
 | flag | default | effect |
 |---|---|---|
-| `--strictness X` | 0 | raise to reject lookalike voices harder; lower if your own voice gets cut |
-| `--hold X` | 2 | how far below your enrolled match your voice still passes; raise if you get cut in a noisy room |
-| `--near DB` | 12 | voices this many dB below your speaking level count as background; raise if you get cut when leaning back, `0` turns it off |
-| `--suppress DB` | 30 | stationary noise reduction depth |
-| `--floor DB` | 45 | attenuation of sound that is not an allowed voice |
-| `--lookahead MS` | 53 | how early your voice starts passing before detected speech |
-| `--hangover MS` | 300 | how long it keeps passing after speech |
-| `--no-speaker` | | open for any voice, no speaker check |
-| `--no-gate` | | noise suppression only |
-| `--no-extract` | | turn off voice extraction (on by default), see [docs/EXTRACT.md](docs/EXTRACT.md) |
+| `--near DB` | 12 | voices this many dB quieter than the nearest voice count as background. Raise it if you get cut when you lean back. `0` turns it off |
+| `--suppress DB` | 30 | how much steady noise (fans, hum, room tone) is removed |
+| `--floor DB` | 45 | how much quieter everything that is not the nearest voice becomes |
+| `--lookahead MS` | 53 | how early your voice starts to pass before Clearly detects speech |
+| `--hangover MS` | 300 | how long your voice keeps passing after it stops |
+| `--voicing X` | 0.5 | speech detection. Lower catches soft speech, higher ignores hums and buzz |
 | `--gain DB` | 0 | extra output gain on top of the leveler |
-| `--no-level` | | keep your mic's own level; by default your voice reaches the meeting at about −20 dBFS |
-
-`clearly process in.wav out.wav` runs the same chain offline.
+| `--no-gate` | | noise suppression only, never hold back sound |
+| `--no-ceiling` | | do not lower loud non-speech sounds |
+| `--no-extract` | | turn off the near mask (on by default), see [docs/EXTRACT.md](docs/EXTRACT.md) |
+| `--no-level` | | keep your mic's own level. By default your voice reaches the meeting at about −20 dBFS |
 
 ## Layout
 
 ```
 driver/   AudioServerPlugIn (C): "Clearly Microphone" + hidden "Clearly Feed"
-dsp/      FFT, resampler, denoiser, voicing/F0, MFCC, GMM, voice profiles, processor
+dsp/      FFT, resampler, denoiser, voicing/F0, near mask, processor
 cli/      device handling, real-time engine, WAV IO, config, commands, web UI server
 cli/web/  the web page (embedded into the binary at build time)
 app/      menu bar app (Objective-C, AppKit) around the same engine
 shared/   UIDs shared by driver and CLI
 tests/    unit tests and the TTS end-to-end test
-docs/     how it works, driver, voiceprint, voice extraction, web UI
-train/    offline training for the voice extractor (Python, not shipped)
+docs/     how it works, driver, voice extraction, web UI, menu bar app
+train/    offline training for the near mask (Python, not shipped)
 site/     static homepage (GitHub Pages)
 packaging/homebrew/  Homebrew formula for the tap
 ```
 
-State lives in `~/.clearly/`: `config`, plus `voices/*.vp`. Override the
-location with `CLEARLY_HOME`.
+State lives in `~/.clearly/config`: the selected mic and the speaking level for
+each mic. Override the location with `CLEARLY_HOME`.
 
 ## Contributing
 

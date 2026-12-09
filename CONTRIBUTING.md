@@ -32,9 +32,9 @@ sudo make install   # install the driver (restarts coreaudiod: not during a call
 
 1. `make clean && make && make app` builds with no new warnings.
 2. `make test` and `make e2e` pass.
-3. For DSP changes, run `build/clearly process` on a few recordings and describe
-   what changed by ear and in the `score` output. Don't commit personal
-   recordings or voice profiles (`~/.clearly/voices/*.vp`).
+3. For DSP changes, run `build/clearly process` and `build/clearly eval` on a
+   few recordings. Describe what changed by ear and in the `eval` output. Don't
+   commit personal recordings.
 4. For app or web UI changes, add before and after screenshots.
 5. Update the matching file in `docs/` and the README when behaviour or flags
    change.
