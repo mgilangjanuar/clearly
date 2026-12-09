@@ -18,6 +18,7 @@ typedef struct {
     float voicing_min;
     float snr_min_db;
     float near_db;
+    // Speaking level of the nearest talker from an earlier session, NAN when unknown.
     float start_level_db;
     float gain_db;
     float ceiling_margin_db;
@@ -58,7 +59,6 @@ typedef void (*proc_frame_cb)(void* ctx, const proc_frame_t* frame);
 typedef struct processor processor_t;
 
 void proc_params_default(proc_params_t* p);
-// start_level_db: speaking level of the nearest talker from an earlier session, NAN when unknown.
 processor_t* processor_create(const proc_params_t* p);
 void processor_destroy(processor_t* p);
 void processor_set_frame_cb(processor_t* p, proc_frame_cb cb, void* ctx);
@@ -67,6 +67,7 @@ int processor_process(processor_t* p, const float* in, int n, float* out, int ma
 int processor_latency(const processor_t* p);
 int processor_extracting(const processor_t* p);
 // Tracked speaking level of the nearest talker in dBFS; NAN until speech was heard.
+// Not for use while another thread processes; read stats.primary_db there.
 float processor_primary_db(const processor_t* p);
 proc_stats_t* processor_stats(processor_t* p);
 
