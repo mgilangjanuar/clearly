@@ -42,9 +42,11 @@ without the mask. The rest of the chain is the same.
 
 ## Use
 
-Off by default until the trained weights are measured on real recordings. Turn
-it on with `--extract`, in the menu bar app (Settings) or in the web page's live
-test.
+Off by default until the trained weights are measured on real recordings. The
+shipped weights are not trained: they lower the near voice by about 4 dB and cut
+soft words. So the menu bar app and the web page do not offer the mask while
+`EXTRACT_TRAINED` in `dsp/extract.h` is 0. For development, turn it on with
+`--extract`.
 
 ```sh
 clearly run                  # mask off

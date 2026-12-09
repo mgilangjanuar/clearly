@@ -1,6 +1,7 @@
 #import "settings.h"
 
 #import "prefs.h"
+#include "../dsp/extract.h"
 
 static const CGFloat kWidth = 520;
 static const CGFloat kInset = 24;
@@ -178,8 +179,10 @@ static NSBox* separator(void) {
     [footer addView:reset inGravity:NSStackViewGravityTrailing];
     [footer.widthAnchor constraintEqualToConstant:kWidth - 2 * kInset].active = YES;
 
+    NSView* extraction = [self extractionSection];
+    extraction.hidden = !EXTRACT_TRAINED;
     _root = [NSStackView stackViewWithViews:@[
-        [self environmentSection], separator(), [self extractionSection], separator(), disclosureRow, _advanced, footer
+        [self environmentSection], separator(), extraction, separator(), disclosureRow, _advanced, footer
     ]];
     _root.orientation = NSUserInterfaceLayoutOrientationVertical;
     _root.alignment = NSLayoutAttributeLeading;

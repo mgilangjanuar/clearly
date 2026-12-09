@@ -17,6 +17,8 @@
 #define MS_BIAS 1.6f
 #define DD_ALPHA 0.97f
 #define PSD_SMOOTH 0.85f
+#define PSD_SMOOTH_DOWN 0.6f
+#define PSD_FAST_OVER 4.0f
 #define VOICED_RUN 3
 #define LEVEL_QUANTILE 0.8f
 #define LEVEL_STEP 0.08f
@@ -43,6 +45,10 @@
 #define TRK_NONE 0
 #define TRK_TAIL 1
 #define TRK_FAR 2
+#define TRK_MAYBE 3
+#define MAYBE_ALPHA 0.3f
+#define MAYBE_HOPS 47
+#define SURE_FAR_DB 6.0f
 #define ONSET_SNR_DB 12.0f
 #define ONSET_EXTRA_DB 10.0f
 #define ONSET_RUN 3
@@ -79,7 +85,7 @@ struct processor {
 
     voicing_t* voicing;
     float far_gap, far_gain, near_now;
-    int trk, far_run, far_since_near, near_run, quiet_run, far_len, loud_run;
+    int trk, far_run, far_since_near, near_run, quiet_run, far_len, loud_run, maybe_n, maybe_total;
     float prev_snr;
     int voiced_run;
 
@@ -91,7 +97,7 @@ struct processor {
     int onset_run, onset_len;
     int hang_hops;
     float gate_gain, gate_floor, att_coef, rel_coef;
-    float primary_db, level_ref;
+    float primary_db, level_ref, maybe_gap;
     int have_level, confirmed, level_n, near_n;
     float cold[COLD_HOPS];
     int cold_n, cold_at, seed_n;
@@ -236,7 +242,9 @@ static void update_noise(processor_t* p) {
         return;
     }
     for (int k = 0; k < BINS; k++) {
-        p->smooth[k] = PSD_SMOOTH * p->smooth[k] + (1.0f - PSD_SMOOTH) * p->power[k];
+        // Follow a fall fast, so a short pause between words shows the real noise floor.
+        float a = p->power[k] < p->smooth[k] && p->smooth[k] > PSD_FAST_OVER * p->noise[k] ? PSD_SMOOTH_DOWN : PSD_SMOOTH;
+        p->smooth[k] = a * p->smooth[k] + (1.0f - a) * p->power[k];
         if (p->smooth[k] < p->curmin[k]) p->curmin[k] = p->smooth[k];
     }
     if (++p->ms_count == MS_SUBWIN) {
@@ -387,7 +395,9 @@ static void process_hop(processor_t* p, float* out) {
     if (voiced && !p->confirmed) seed_level(p, level_db, below);
     float gap = p->primary_db - level_db;
     // One loud syllable does not make a far voice near: a far utterance ends when its smoothed gap closes.
-    int was_far = p->trk == TRK_FAR, was_trk = p->trk;
+    int was_far = p->trk == TRK_FAR;
+    // The proof must fit in the lookahead, or the start of a soft near word is lost.
+    int maybe_min = p->p.lookahead_hops - VOICED_RUN > 1 ? p->p.lookahead_hops - VOICED_RUN : 1;
     // Speech well inside the near range is the near talker: it ends a far verdict at once.
     int sure = voiced && gap < 0.5f * p->p.near_db;
     if (sure) p->trk = TRK_NONE;
@@ -397,12 +407,23 @@ static void process_hop(processor_t* p, float* out) {
         if (p->trk == TRK_NONE && !sure && (below || far_recent)) {
             // A quieter frame straight after near speech is usually a word trailing off.
             int tail = p->frame - p->last_near <= 10 && p->near_run >= TAIL_MIN_RUN;
-            p->trk = tail ? TRK_TAIL : TRK_FAR;
-            p->far_gap = tail ? 0.0f : p->p.near_db + FAR_SEED_DB;
+            // With no far talker heard lately, a quiet utterance may be a soft word of the near talker: wait for proof.
+            p->trk = tail ? TRK_TAIL : far_recent ? TRK_FAR : TRK_MAYBE;
+            p->far_gap = tail ? 0.0f : far_recent ? p->p.near_db + FAR_SEED_DB : gap;
+            p->maybe_n = 0;
+            p->maybe_gap = gap;
         } else if (p->trk == TRK_TAIL && !below) {
             p->trk = TRK_NONE;
         }
-        if (p->trk != TRK_NONE) {
+        if (p->trk == TRK_MAYBE) {
+            p->far_gap += MAYBE_ALPHA * (gap - p->far_gap);
+            p->maybe_n++;
+            p->maybe_total++;
+            // The loudest frame so far decides: the first frames of any word are quiet.
+            if (gap < p->maybe_gap) p->maybe_gap = gap;
+            int deep = p->maybe_n >= maybe_min && p->maybe_gap > p->p.near_db + SURE_FAR_DB;
+            p->trk = p->far_gap <= p->p.near_db ? TRK_NONE : deep || p->maybe_total >= MAYBE_HOPS ? TRK_FAR : TRK_MAYBE;
+        } else if (p->trk != TRK_NONE) {
             p->far_gap += FAR_ALPHA * (gap - p->far_gap);
             p->trk = p->far_gap > p->p.near_db ? TRK_FAR : p->trk == TRK_FAR ? TRK_NONE : TRK_TAIL;
         }
@@ -427,7 +448,7 @@ static void process_hop(processor_t* p, float* out) {
         p->near_run = 0;
         p->last_far = p->frame;
         if (++p->far_len >= FAR_LONG_HOPS) p->last_far_long = p->frame;
-        if (was_trk == TRK_NONE) p->last_onset = -1000000;
+        if (!was_far) p->last_onset = -1000000;
         p->far_gain = 1.0f / (1.0f + expf((p->far_gap - p->p.near_db) / NEAR_WIDTH_DB));
         // After 20 s of far speech with no near speech the talker may have moved back; let the level come down.
         if (++p->far_since_near > RECOVER_FAR_HOPS) p->primary_db -= RECOVER_STEP_DB;
@@ -440,13 +461,17 @@ static void process_hop(processor_t* p, float* out) {
         p->last_voiced = p->frame;
         p->near_now = far ? p->far_gain : 1.0f;
         if (!far) {
-            p->last_near = p->last_mine = p->frame;
+            p->last_mine = p->frame;
+            if (p->trk != TRK_MAYBE) p->last_near = p->frame;
             if (p->trk == TRK_NONE) p->near_run++;
+            if (p->trk == TRK_NONE && p->maybe_total > 0) p->maybe_total -= p->maybe_total > 1 ? 2 : 1;
             // Only speech well inside the near range proves the talker did not move back.
             if (gap < 0.5f * p->p.near_db) p->far_since_near = 0;
             if (p->confirmed && p->trk == TRK_NONE) track_level(p, level_db);
         }
-        if (!far || p->far_gain > 0.5f) p->last_active = p->frame;
+        // A quiet utterance opens the gate only after its first frames show it is not deep below the near level.
+        int unproven = p->trk == TRK_MAYBE && p->maybe_n < maybe_min;
+        if (!unproven && (!far || p->far_gain > 0.5f)) p->last_active = p->frame;
     }
     p->far_run = far && p->far_gain < 0.5f ? p->far_run + 1 : 0;
     if (p->far_run >= FAR_RUN && p->frame - p->last_active <= (long)(p->p.lookahead_hops + p->hang_hops))
@@ -466,7 +491,7 @@ static void process_hop(processor_t* p, float* out) {
         for (int i = 0; i <= p->p.lookahead_hops; i++) p->slot_gain[i] = 1.0f;
     p->slot_far[p->delay_idx] = p->far_gain;
     // A far utterance closes its own lookahead, so its first sound does not pass.
-    if (far && was_trk == TRK_NONE)
+    if (far && !was_far)
         for (int i = 0; i <= p->p.lookahead_hops; i++) p->slot_far[i] = p->far_gain;
     // A near word opens its lookahead too; the slots may still hold a background voice's low gain.
     if (left_far || (voiced && !far && p->voiced_run == VOICED_RUN) || (near && p->onset_run == ONSET_RUN && p->onset_len == 1))

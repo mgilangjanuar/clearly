@@ -228,9 +228,9 @@ int main(int argc, char** argv) {
     mix_t a;
     mix_init(&a, 2 * near_a.n + 2 * near_b.n + stranger.n + stranger2.n + clicks + clap_n + 12 * RATE);
     mix_add(&a, "near talker alone", near_a.x, near_a.n, 0, PASS, 1.0);
-    mix_add(&a, "stranger -16 dB after the near talker", stranger.x, stranger.n, -16, CUT, 1.0);
+    mix_add(&a, "stranger -20 dB after the near talker", stranger.x, stranger.n, -20, CUT, 1.0);
     mix_add(&a, "near talker again", near_b.x, near_b.n, 0, PASS, 0.15);
-    mix_add(&a, "stranger -16 dB, 0.15 s after near", stranger2.x, stranger2.n, -16, CUT, 1.0);
+    mix_add(&a, "stranger -20 dB, 0.15 s after near", stranger2.x, stranger2.n, -20, CUT, 1.0);
     mix_add(&a, "near talker after the strangers", near_a.x, near_a.n, 0, PASS, 0.2);
     mix_add(&a, "loud clap between words", clap, clap_n, 0, CLAMP, 0.8);
     mix_add(&a, "keyboard / clatter", burst, clicks, 0, CLAMP, 1.0);
@@ -252,7 +252,7 @@ int main(int argc, char** argv) {
 
     int fails = 0;
     snprintf(path, sizeof(path), "%s/out_near.wav", outdir);
-    fails += run_case("case 1: near talker, strangers 16 dB lower, noise bursts", &a, path);
+    fails += run_case("case 1: near talker, strangers 20 dB lower, noise bursts", &a, path);
     snprintf(path, sizeof(path), "%s/out_cohost.wav", outdir);
     fails += run_case("case 2: two near talkers at the same level", &b, path);
 

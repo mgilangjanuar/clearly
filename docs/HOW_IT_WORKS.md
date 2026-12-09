@@ -78,8 +78,13 @@ distances keep two different levels.
 
 For each voiced frame, the gap is the primary level minus the frame level.
 
-1. A frame with a gap of more than `--near` dB (default 12) starts a far
-   utterance.
+1. A frame with a gap of more than `--near` dB (default 12) starts a quiet
+   utterance. A quiet utterance can be a far voice or a soft word of the near
+   talker.
+   - If the loudest of its first frames has a gap of more than `--near` + 6 dB,
+     it is a far utterance at once. The lookahead hides this short wait.
+   - If not, it passes. It becomes a far utterance after about 0.5 s of quiet
+     speech with no near speech between.
 2. Exception: a quiet frame straight after near speech is usually a word that
    trails off. It does not start a far utterance at once. It becomes far only
    if it stays quiet.
@@ -106,9 +111,14 @@ passes, and only noise is removed.
 
 ## Limits
 
-- The rule uses the level only. In tests with synthetic voices, a far voice
-  16 dB or more below the nearest voice was cut to the muted level. A voice 12
-  to 16 dB below was lowered only in part. A voice less than 12 dB below passes.
+- The rule uses the level only. A voice 18 dB or more below the nearest voice
+  is cut from its first sound. A voice 12 to 18 dB below passes for about its
+  first 0.5 s of speech, then it is cut. A voice less than 12 dB below passes.
+- Real speech changes level by many dB between words. In tests with one real
+  voice as the far voice, a 20 dB gap gave a cut of 25 to 45 dB, and a 24 dB gap
+  gave 45 dB. A 16 dB gap gave only 12 to 32 dB.
+- A soft word of the near talker that starts 18 dB or more below their usual
+  level is cut.
 - A person at the same distance from the mic as you passes.
 - A TV or a speaker that is louder at the mic than you passes.
 - A laptop mic far from you gives only a small level gap between you and other

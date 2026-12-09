@@ -15,7 +15,7 @@ port. The server is part of the `clearly` binary: a small HTTP/1.1 loop in
 - **Microphone**: the physical input and channel. This is the same setting as
   `clearly use`.
 - **Test live**: runs the full chain with the same settings as the menu bar
-  app: a place preset (Quiet room, Office, Noisy, Outdoor), voice extraction
+  app: a place preset (Quiet room, Office, Noisy, Outdoor), voice extraction (shown only when trained weights ship)
   and the advanced sliders. They apply when you start a test, and the page
   remembers them in this browser. It shows a passage of about 60 s to read, a
   near meter, speech detection, whether your voice is passing and a timeline.

@@ -441,6 +441,35 @@ static void test_synthetic_voice_is_detected_as_voiced(void) {
     scene_free(&s);
 }
 
+// A voice 12 to 18 dB lower may be a soft word of the near talker: it is cut only after 0.5 s of speech.
+static void test_far_voice_just_past_the_margin_is_cut_after_half_a_second(void) {
+    puts("test_far_voice_just_past_the_margin_is_cut_after_half_a_second");
+    scene_t s = scene_new(12.0, 1);
+    scene_add(&s, 1.0, 6.0, NEAR_DB, NEAR_F0, 0.0);
+    scene_add(&s, 7.5, 4.0, NEAR_DB - 16, 120.0, 3.0);
+    proc_params_t pp;
+    tracker_params(&pp);
+    scene_run(&s, &pp);
+    double far = kept_db(&s, 8.5, 11.5);
+    CHECK(far < -25, "far voice 16 dB lower, after its first second: kept at %.1f dB", far);
+    scene_free(&s);
+}
+
+static void test_soft_word_of_the_near_talker_passes(void) {
+    puts("test_soft_word_of_the_near_talker_passes");
+    scene_t s = scene_new(12.0, 1);
+    scene_add(&s, 1.0, 5.0, NEAR_DB, NEAR_F0, 0.0);
+    scene_add(&s, 6.5, 0.3, NEAR_DB - 14, NEAR_F0, 1.0);
+    scene_add(&s, 7.2, 3.0, NEAR_DB, NEAR_F0, 2.0);
+    proc_params_t pp;
+    tracker_params(&pp);
+    scene_run(&s, &pp);
+    double soft = kept_db(&s, 6.5, 6.8), next = kept_db(&s, 7.2, 10.2);
+    CHECK(soft > -3, "soft word 14 dB lower, 0.3 s long, between near speech: kept at %.1f dB", soft);
+    CHECK(next > -3, "near speech after the soft word: kept at %.1f dB", next);
+    scene_free(&s);
+}
+
 static void test_first_second_of_speech_passes_with_unknown_level(void) {
     puts("test_first_second_of_speech_passes_with_unknown_level");
     scene_t s = scene_new(3.0, 1);
@@ -456,20 +485,20 @@ static void test_first_second_of_speech_passes_with_unknown_level(void) {
     scene_free(&s);
 }
 
-// near 1-7 s, far voice 16 dB lower 7.5-11.5 s, near again 12-15 s.
+// near 1-7 s, far voice 20 dB lower 7.5-11.5 s, near again 12-15 s.
 static void test_far_voice_after_near_voice_is_cut(void) {
     puts("test_far_voice_after_near_voice_is_cut");
     puts("test_near_voice_passes_after_far_voice");
     scene_t s = scene_new(15.0, 1);
     scene_add(&s, 1.0, 6.0, NEAR_DB, NEAR_F0, 0.0);
-    scene_add(&s, 7.5, 4.0, NEAR_DB - 16, 120.0, 3.0);
+    scene_add(&s, 7.5, 4.0, NEAR_DB - 20, 120.0, 3.0);
     scene_add(&s, 12.0, 3.0, NEAR_DB, NEAR_F0, 5.0);
     proc_params_t pp;
     tracker_params(&pp);
     scene_run(&s, &pp);
     double far = kept_db(&s, 7.5, 11.5), back = kept_db(&s, 12.0, 15.0);
     CHECK(share(s.voiced, 7.5, 11.5) > 0.6, "far voice voiced in %.0f%% of the hops", 100 * share(s.voiced, 7.5, 11.5));
-    CHECK(far < -25, "far voice 16 dB lower, alone, after near speech: kept at %.1f dB", far);
+    CHECK(far < -25, "far voice 20 dB lower, alone, after near speech: kept at %.1f dB", far);
     CHECK(back > -3, "near voice after the far voice: kept at %.1f dB", back);
     scene_free(&s);
 }
@@ -597,6 +626,8 @@ int main(void) {
     test_synthetic_voice_is_detected_as_voiced();
     test_first_second_of_speech_passes_with_unknown_level();
     test_far_voice_after_near_voice_is_cut();
+    test_far_voice_just_past_the_margin_is_cut_after_half_a_second();
+    test_soft_word_of_the_near_talker_passes();
     test_far_burst_does_not_replace_primary_level();
     test_primary_level_recovers_after_long_far_speech();
     test_stale_saved_level_is_replaced();
