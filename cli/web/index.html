@@ -152,7 +152,7 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
           <p class="note" id="placeHelp"></p>
         </div>
         <div>
-          <label class="check"><input type="checkbox" id="extractOn" checked> Lower other voices that talk over the nearest voice</label>
+          <label class="check"><input type="checkbox" id="extractOn"> Lower other voices that talk over the nearest voice</label>
           <p class="note">A small neural network keeps the nearest voice while it speaks. It lowers an overlapping voice but does not remove it fully. Turn it off if quiet speech gets cut.</p>
         </div>
         <details class="adv" id="advanced">
@@ -414,7 +414,7 @@ async function finishTest() {
 
 /* Tuning: the server lists the knobs; values are stored by key, so knobs added or removed later do not break the page. */
 const TUNE_SECTIONS = [["Background voices", ["near", "floor"]], ["Noise", ["suppress", "voicing"]], ["Timing", ["lookahead", "hangover"]], ["Output", ["gain"]]];
-const TUNE_STORE = "clearly.tune";
+const TUNE_STORE = "clearly.tune.near";
 let tune = null, tuneVals = [];
 function fmtTune(t, v) { return (t.sign && v >= 0 ? "+" : "") + Number(v).toFixed(t.decimals) + (t.unit ? " " + t.unit : ""); }
 function saveTune() {

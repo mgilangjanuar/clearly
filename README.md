@@ -95,7 +95,7 @@ plays back raw against processed audio, all without the meeting app. See
 | `--gain DB` | 0 | extra output gain on top of the leveler |
 | `--no-gate` | | noise suppression only, never hold back sound |
 | `--no-ceiling` | | do not lower loud non-speech sounds |
-| `--no-extract` | | turn off the near mask (on by default), see [docs/EXTRACT.md](docs/EXTRACT.md) |
+| `--extract` | | turn on the near mask (off by default), see [docs/EXTRACT.md](docs/EXTRACT.md) |
 | `--no-level` | | keep your mic's own level. By default your voice reaches the meeting at about −20 dBFS |
 
 ## Layout

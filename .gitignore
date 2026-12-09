@@ -3,3 +3,4 @@ build/
 train/.venv/
 train/runs/
 __pycache__/
+.claude/worktrees/

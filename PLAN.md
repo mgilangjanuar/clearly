@@ -41,8 +41,8 @@ CoreFoundation) are linked.
   3. Noise PSD by minimum statistics; decision-directed Wiener gain with a floor
      (`--suppress`). This removes stationary noise such as fans, hum and room tone.
   4. Near mask: a causal recurrent network gives a gain for each bin below
-     8 kHz. It keeps near speech and lowers far speech. `--no-extract` turns it
-     off. See `docs/EXTRACT.md`.
+     8 kHz. It keeps near speech and lowers far speech. `--extract` turns it
+     on. It is off by default until the trained weights are measured. See `docs/EXTRACT.md`.
   5. Voicing: normalised cross-correlation pitch strength on the denoised signal,
      band-limited and decimated
   6. Primary level: a quantile tracker holds the speaking level of the nearest

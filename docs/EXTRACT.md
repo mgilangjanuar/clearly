@@ -42,12 +42,13 @@ without the mask. The rest of the chain is the same.
 
 ## Use
 
-On by default. Turn it off with `--no-extract`, in the menu bar app (Settings)
-or in the web page's live test, for example if your quiet speech gets cut.
+Off by default until the trained weights are measured on real recordings. Turn
+it on with `--extract`, in the menu bar app (Settings) or in the web page's live
+test.
 
 ```sh
-clearly run                  # mask on
-clearly run --no-extract     # mask off
+clearly run                  # mask off
+clearly run --extract        # mask on
 ```
 
 ## Training

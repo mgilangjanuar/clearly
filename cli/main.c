@@ -39,7 +39,7 @@ static void usage(void) {
          "  --near DB            voices this much quieter than the nearest voice count as background\n"
          "                       (default 12, 0 = off)\n"
          "  --no-gate            noise suppression only, never gate\n"
-         "  --extract            turn on the near-voice mask (on by default)\n"
+         "  --extract            turn on the near-voice mask (off by default)\n"
          "  --no-extract         turn off the near-voice mask\n"
          "  --suppress DB        max stationary-noise reduction (default 30)\n"
          "  --floor DB           attenuation of sound that is not the nearest voice (default 45)\n"

@@ -18,7 +18,7 @@ bundles the CLI (`Contents/Resources/clearly`) and the driver
 - **Microphone**: the physical input and channel. This writes the same config
   as `clearly use`. Plugging a mic in or out restarts the engine.
 - **Settings…**: pick where you are (Quiet room, Office, Noisy, Outdoor), turn
-  voice extraction on or off (on by default, see [EXTRACT.md](EXTRACT.md)), and
+  voice extraction on or off (off by default, see [EXTRACT.md](EXTRACT.md)), and
   open **Advanced settings** for a slider for each of the 7 tunings (background
   distance, noise suppression, muted level, lookahead, hangover, speech
   detection, output gain). Moving a slider shows "Custom". Changes apply after
