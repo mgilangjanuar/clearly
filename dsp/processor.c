@@ -26,7 +26,8 @@
 #define LEVEL_FAST_HOPS 150
 #define LEVEL_SLEW_DB 1.0f
 #define LEVEL_SLEW_DOWN_DB 0.2f
-#define LEVEL_HEADROOM_DB 12.0f
+#define LEVEL_HEADROOM_DB 6.0f
+#define LEVEL_SNR_DB 12.0f
 #define COLD_BOOST_DB 6.0f
 #define RESEED_DB 24.0f
 #define RESEED_HOPS 5
@@ -392,7 +393,9 @@ static void process_hop(processor_t* p, float* out) {
         p->trk = TRK_NONE;
         below = 0;
     }
-    if (voiced && !p->confirmed) seed_level(p, level_db, below);
+    // Pitched room noise just over the noise floor is not the talker: it must not set the level.
+    int clear = s2 >= LEVEL_SNR_DB;
+    if (voiced && clear && !p->confirmed) seed_level(p, level_db, below);
     float gap = p->primary_db - level_db;
     // One loud syllable does not make a far voice near: a far utterance ends when its smoothed gap closes.
     int was_far = p->trk == TRK_FAR;
@@ -467,7 +470,7 @@ static void process_hop(processor_t* p, float* out) {
             if (p->trk == TRK_NONE && p->maybe_total > 0) p->maybe_total -= p->maybe_total > 1 ? 2 : 1;
             // Only speech well inside the near range proves the talker did not move back.
             if (gap < 0.5f * p->p.near_db) p->far_since_near = 0;
-            if (p->confirmed && p->trk == TRK_NONE) track_level(p, level_db);
+            if (p->confirmed && clear && p->trk == TRK_NONE) track_level(p, level_db);
         }
         // A quiet utterance opens the gate only after its first frames show it is not deep below the near level.
         int unproven = p->trk == TRK_MAYBE && p->maybe_n < maybe_min;
